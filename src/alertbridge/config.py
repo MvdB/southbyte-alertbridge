@@ -1,0 +1,157 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Konfiguration aus Umgebungsvariablen: einmal beim Start lesen und vollständig prüfen.
+
+Fehler werden gesammelt und gemeinsam gemeldet, immer nur mit dem Variablennamen, nie mit
+dem Wert. Werte kommen wörtlich an (``docker run --env-file``, Kubernetes-Secret); deshalb
+gelten Anführungszeichen oder Leerzeichen am Rand als Fehler statt als Teil des Werts –
+ein falsches Passwort würde sonst Fehlversuche bis zur Kontosperre erzeugen.
+"""
+
+import os
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+
+from alertbridge import __version__
+
+MAX_ZEICHEN_GRENZEN = (100, 4000)
+TOKEN_MIN_LAENGE = 20
+LOG_STUFEN = ("DEBUG", "INFO", "WARNING", "ERROR")
+
+_HOST = re.compile(r"[A-Za-z0-9.-]+(:[0-9]{1,5})?")
+_OHNE_DOPPELPUNKT = re.compile(r"[^\s:]+")
+_TOKEN = re.compile(r"[A-Za-z0-9_-]+")
+_BUBBLE = re.compile(r"[A-Za-z0-9_-]+")
+_SPRACHE = re.compile(r"[a-z]{2}")
+_COMMIT = re.compile(r"[0-9a-f]{7,40}")
+
+
+class KonfigFehler(Exception):
+    """Die Konfiguration ist unvollständig oder ungültig; enthält nur Variablennamen."""
+
+
+@dataclass(frozen=True)
+class Route:
+    """Ein Token und seine Bubble. ``nummer`` (ab 1) steht im Log statt Token oder Bubble-ID."""
+
+    nummer: int
+    token: str = field(repr=False)
+    bubble: str = field(repr=False)
+
+
+@dataclass(frozen=True)
+class Konfig:
+    rainbow_host: str
+    app_id: str = field(repr=False)
+    app_secret: str = field(repr=False)
+    login: str = field(repr=False)
+    passwort: str = field(repr=False)
+    routen: tuple[Route, ...] = field(repr=False)
+    port: int = 8080
+    max_zeichen: int = 1000
+    sprache: str = "de"
+    log_stufe: str = "INFO"
+    commit: str = ""
+
+    @property
+    def version(self) -> str:
+        return versionstext(self.commit)
+
+
+def versionstext(commit: str) -> str:
+    """Anzeige ``v<version>+<commit>``; ohne Commit sichtbar ``+unbekannt``."""
+    return f"v{__version__}+{commit or 'unbekannt'}"
+
+
+def laden(env: Mapping[str, str] = os.environ) -> Konfig:
+    fehler: list[str] = []
+
+    def lesen(name: str, pflicht: bool) -> str:
+        wert = env.get(name, "")
+        # Nicht ersetzte Platzhalter aus env.example (<…>) gelten als nicht gesetzt.
+        if wert == "" or (wert.startswith("<") and wert.endswith(">")):
+            if pflicht:
+                fehler.append(f"{name} fehlt")
+            return ""
+        if wert != wert.strip():
+            fehler.append(f"{name} hat Leerzeichen am Anfang oder Ende")
+        elif len(wert) >= 2 and wert[0] == wert[-1] and wert[0] in "\"'":
+            fehler.append(f"{name} steht in Anführungszeichen (werden wörtlich übernommen)")
+        return wert
+
+    def zahl(name: str, standard: int, grenzen: tuple[int, int]) -> int:
+        roh = lesen(name, pflicht=False)
+        if not roh:
+            return standard
+        if not roh.isdigit() or not grenzen[0] <= int(roh) <= grenzen[1]:
+            fehler.append(f"{name} muss eine Zahl von {grenzen[0]} bis {grenzen[1]} sein")
+            return standard
+        return int(roh)
+
+    host = lesen("RAINBOW_HOST", pflicht=True)
+    if host and not _HOST.fullmatch(host):
+        fehler.append("RAINBOW_HOST muss ein Hostname ohne Schema und Pfad sein")
+    app_id = lesen("RAINBOW_APP_ID", pflicht=True)
+    if app_id and not _OHNE_DOPPELPUNKT.fullmatch(app_id):
+        fehler.append("RAINBOW_APP_ID darf weder Leerzeichen noch Doppelpunkt enthalten")
+    app_secret = lesen("RAINBOW_APP_SECRET", pflicht=True)
+    login = lesen("RAINBOW_LOGIN", pflicht=True)
+    # Basic-Auth (RFC 7617): Der Nutzername darf keinen Doppelpunkt enthalten.
+    if login and not _OHNE_DOPPELPUNKT.fullmatch(login):
+        fehler.append("RAINBOW_LOGIN darf weder Leerzeichen noch Doppelpunkt enthalten")
+    passwort = lesen("RAINBOW_PASSWORD", pflicht=True)
+    routen = _routen(lesen("BRIDGE_ROUTES", pflicht=True), fehler)
+    port = zahl("BRIDGE_PORT", 8080, (1, 65535))
+    max_zeichen = zahl("BRIDGE_MAX_CHARS", 1000, MAX_ZEICHEN_GRENZEN)
+    sprache = lesen("BRIDGE_LANG", pflicht=False) or "de"
+    if not _SPRACHE.fullmatch(sprache):
+        fehler.append("BRIDGE_LANG muss ein Sprachkürzel aus zwei Kleinbuchstaben sein")
+    log_stufe = (lesen("LOG_LEVEL", pflicht=False) or "INFO").upper()
+    if log_stufe not in LOG_STUFEN:
+        fehler.append(f"LOG_LEVEL muss einer von {', '.join(LOG_STUFEN)} sein")
+    commit = lesen("GIT_COMMIT", pflicht=False)
+    if commit and not _COMMIT.fullmatch(commit):
+        fehler.append("GIT_COMMIT muss ein Commit-Hash (7–40 Hex-Zeichen) sein")
+
+    if fehler:
+        raise KonfigFehler("; ".join(fehler))
+    return Konfig(
+        rainbow_host=host,
+        app_id=app_id,
+        app_secret=app_secret,
+        login=login,
+        passwort=passwort,
+        routen=routen,
+        port=port,
+        max_zeichen=max_zeichen,
+        sprache=sprache,
+        log_stufe=log_stufe,
+        commit=commit,
+    )
+
+
+def _routen(roh: str, fehler: list[str]) -> tuple[Route, ...]:
+    """``token1=bubbleId1,token2=bubbleId2``; Fehler nennen nur die Position des Eintrags."""
+    if not roh:
+        return ()
+    routen: list[Route] = []
+    tokens: set[str] = set()
+    for nummer, eintrag in enumerate(roh.split(","), start=1):
+        token, gleich, bubble = eintrag.partition("=")
+        if not gleich or not _TOKEN.fullmatch(token) or not _BUBBLE.fullmatch(bubble):
+            fehler.append(
+                f"BRIDGE_ROUTES Eintrag {nummer}: erwartet token=bubbleId "
+                "(Token aus A–Z, a–z, 0–9, _ und -)"
+            )
+            continue
+        if len(token) < TOKEN_MIN_LAENGE:
+            fehler.append(
+                f"BRIDGE_ROUTES Eintrag {nummer}: Token kürzer als {TOKEN_MIN_LAENGE} Zeichen"
+            )
+            continue
+        if token in tokens:
+            fehler.append(f"BRIDGE_ROUTES Eintrag {nummer}: Token doppelt")
+            continue
+        tokens.add(token)
+        routen.append(Route(nummer, token, bubble))
+    return tuple(routen)

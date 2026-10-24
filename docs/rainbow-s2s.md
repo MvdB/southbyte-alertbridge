@@ -1,0 +1,79 @@
+# Rainbow-Schnittstellen der Bridge
+
+Diese Seite führt auf, welche Endpunkte und Felder von Alcatel-Lucent Rainbow die Bridge
+benutzt. Sie ersetzt nicht die Dokumentation des Herstellers.
+
+Basis-URL: `https://<RAINBOW_HOST>`, z. B. `openrainbow.com` (Betrieb) oder
+`sandbox.openrainbow.com` (Entwicklung).
+
+## Quellen
+
+- **Anmeldung:** REST-Dokumentation auf developers.openrainbow.com, Authentication Portal.
+- **Senden (S2S):** Dokumentation des ALE-Starterkits `rainbow-s2s-starterkit-nodejs`
+  (Version 1.0.1-alpha-002).
+
+## Anmeldung
+
+| Zweck | Aufruf | Header |
+|---|---|---|
+| Login | `GET /api/rainbow/authentication/v1.0/login` | `Authorization: Basic base64(<login>:<passwort>)`<br>`x-rainbow-app-auth: Basic base64(<appId>:SHA256(<appSecret><passwort>))` |
+| JWT erneuern | `GET /api/rainbow/authentication/v1.0/renew` | `Authorization: Bearer <JWT>` |
+
+Aus der Antwort nutzt die Bridge nur `token`.
+
+Vor jeder Sendung liest sie aus dem JWT-Payload `exp`, `countRenewed` und `maxTokenRenew`:
+
+| Restlaufzeit des JWT | Vorgehen |
+|---|---|
+| mindestens 5 Minuten | JWT weiterverwenden |
+| unter 5 Minuten und `countRenewed < maxTokenRenew` | erneuern |
+| sonst, oder Erneuern scheitert | neu anmelden |
+
+**Schutz vor der Kontosperre:** Rainbow sperrt ein Konto nach mehreren abgewiesenen
+Anmeldungen. Die Antwort ist dann `401` mit `errorDetailsCode` `401501`. Die Bridge
+verhält sich so:
+
+- Sie meldet sich je Sendung höchstens einmal an.
+- Nach 3 abgewiesenen Anmeldungen in Folge (`401`) unternimmt sie 15 Minuten lang keinen
+  Login.
+- Bei `401501` unternimmt sie 60 Minuten lang keinen Login, die Standarddauer der Sperre.
+  Während der Sperre scheitern auch richtige Zugangsdaten, und ein Versuch mit falschen
+  Zugangsdaten startet sie neu.
+- Solange eine Sperre läuft, antwortet sie dem Absender mit `503`.
+- Netz- und Serverfehler beim Login zählen nicht als abgewiesene Anmeldung.
+
+## Senden (S2S)
+
+Alle Aufrufe gehen mit `Authorization: Bearer <JWT>` und JSON-Body (`Content-Type:
+application/json`) an `/api/rainbow/ucs/v1.0`.
+
+| Schritt | Aufruf | Body | genutzt aus der Antwort |
+|---|---|---|---|
+| Verbindung anlegen bzw. wiederverwenden | `POST /connections` | `{"connection": {"resource": "alertbridge", "callback_url": "https://callback.invalid/alertbridge"}}` | `data.id` |
+| Bubble betreten | `POST /connections/{cnxId}/rooms/{bubbleId}/join` | – | – |
+| Konversation zur Bubble | `POST /connections/{cnxId}/conversations` | `{"conversation": {"type": "room", "peer": "<bubbleId>"}}` | `data.id` |
+| Nachricht je Stück | `POST /connections/{cnxId}/conversations/{cvId}/messages` | `{"message": {"body": "<Klartext>", "lang": "<BRIDGE_LANG>", "contents": [{"type": "text/markdown", "data": "<Markdown>"}]}}` | `data.id` |
+
+- **Jede Sendung durchläuft alle Schritte.** Die Bridge speichert weder Verbindungs- noch
+  Konversations-IDs. Verbindungen löscht sie nie; `DELETE` benutzt sie nicht.
+- **`callback_url`** ist ein Platzhalter unter `.invalid` (RFC 2606) und damit nie
+  erreichbar. Die Bridge empfängt keine Ereignisse aus Rainbow.
+- **Lange Alerts** teilt die Bridge an Zeilengrenzen in Stücke von höchstens
+  `BRIDGE_MAX_CHARS` Zeichen (Standard 1000, einstellbar bis 4000).
+  - Ab dem zweiten Stück steht `(2/3)` usw. vor dem Text.
+  - Mehr als 5 Stücke werden gekürzt; das letzte Stück endet dann mit dem Hinweis „gekürzt“.
+
+## Antwort an den Absender
+
+| Rainbow | Bridge |
+|---|---|
+| alle Stücke gesendet | `200`, Body `ok` |
+| `401` bei S2S | einmal neu anmelden und mit den offenen Stücken fortsetzen |
+| `429` (Ratenlimit) | `503`, keine Wiederholung |
+| andere Fehler, Antwort ohne ID, nicht erreichbar | `502` |
+| Sendung dauert insgesamt länger als 15 s | `504` |
+
+Bereits gesendete Stücke bleiben in der Bubble; das Log nennt, wie viele es waren.
+
+Die Bridge folgt keinen Weiterleitungen, damit die Auth-Header nicht an ein anderes Ziel
+gehen. `HTTPS_PROXY`, `NO_PROXY` und `SSL_CERT_FILE` wirken wie in Python üblich.

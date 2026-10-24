@@ -1,0 +1,2 @@
+# Shell-Skripte immer mit LF, auch bei core.autocrlf=true unter Windows.
+*.sh text eol=lf

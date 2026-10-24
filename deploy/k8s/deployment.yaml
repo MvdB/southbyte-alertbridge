@@ -1,0 +1,61 @@
+# SPDX-License-Identifier: Apache-2.0
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: southbyte-alertbridge
+  labels:
+    app.kubernetes.io/name: southbyte-alertbridge
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: southbyte-alertbridge
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: southbyte-alertbridge
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 15
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: alertbridge
+          image: southbyte-alertbridge
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          # Alle Variablen aus dem Secret (angelegt aus der .env). BRIDGE_PORT nicht setzen,
+          # sonst passen Port, Probes und Service nicht mehr zusammen.
+          envFrom:
+            - secretRef:
+                name: southbyte-alertbridge
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 128Mi
+          # /healthz ruft Rainbow nicht auf und prüft nur, ob der Prozess antwortet.
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 20

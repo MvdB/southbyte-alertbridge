@@ -1,0 +1,294 @@
+# SPDX-License-Identifier: Apache-2.0
+"""Handler gegen einen gefälschten Rainbow-Client; der Server lauscht nur auf 127.0.0.1."""
+
+import http.client
+import json
+import logging
+import socket
+import threading
+
+import pytest
+from testdaten import BUBBLE_A, BUBBLE_B, TOKEN_A, TOKEN_B
+
+from alertbridge import __version__
+from alertbridge.rainbow import (
+    LoginGesperrt,
+    RainbowFehler,
+    RainbowUeberlastet,
+    Zeitueberschreitung,
+)
+from alertbridge.server import MAX_BODY, BridgeServer, Handler
+
+JSON = {"Content-Type": "application/json"}
+
+
+class FakeSender:
+    def __init__(self) -> None:
+        self.aufrufe: list[tuple[str, list[tuple[str, str]]]] = []
+        self.fehler: Exception | None = None
+
+    def senden(self, bubble: str, stuecke: list[tuple[str, str]]) -> list[str]:
+        self.aufrufe.append((bubble, stuecke))
+        if self.fehler:
+            raise self.fehler
+        return [f"msg{nr}" for nr in range(1, len(stuecke) + 1)]
+
+
+@pytest.fixture
+def sender() -> FakeSender:
+    return FakeSender()
+
+
+@pytest.fixture
+def bridge(konfig, sender):
+    server = BridgeServer(("127.0.0.1", 0), konfig, sender)
+    threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True).start()
+    yield server
+    server.shutdown()
+    server.server_close()
+
+
+@pytest.fixture
+def protokoll(caplog):
+    caplog.set_level(logging.DEBUG, logger="alertbridge")
+    return caplog
+
+
+def anfrage(server, methode, pfad, body=None, kopf=None):
+    verbindung = http.client.HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+    try:
+        verbindung.request(methode, pfad, body=body, headers=kopf or {})
+        antwort = verbindung.getresponse()
+        return antwort.status, antwort.read().decode(), antwort
+    finally:
+        verbindung.close()
+
+
+def hook(server, nutzlast, token=TOKEN_A, kopf=None):
+    body = nutzlast if isinstance(nutzlast, bytes) else json.dumps(nutzlast).encode()
+    status, text, _ = anfrage(
+        server, "POST", f"/hooks/{token}", body, JSON if kopf is None else kopf
+    )
+    return status, text
+
+
+def roh(server, daten: bytes, schreiben_schliessen: bool = False) -> bytes:
+    with socket.create_connection(("127.0.0.1", server.server_port), timeout=5) as s:
+        s.sendall(daten)
+        if schreiben_schliessen:
+            s.shutdown(socket.SHUT_WR)
+        teile = []
+        while teil := s.recv(4096):
+            teile.append(teil)
+    return b"".join(teile)
+
+
+def webhook_felder(protokoll) -> list[dict]:
+    return [r.felder for r in protokoll.records if r.getMessage() == "Webhook"]
+
+
+# --- Erfolg
+
+
+def test_healthz_nennt_version_ohne_rainbow_aufruf(bridge, sender):
+    status, text, antwort = anfrage(bridge, "GET", "/healthz")
+    assert (status, text) == (200, f"v{__version__}+abc1234")
+    assert antwort.getheader("Content-Type") == "text/plain; charset=utf-8"
+    assert antwort.getheader("Server") == "alertbridge"
+    assert sender.aufrufe == []
+
+
+def test_text_wird_umgesetzt_und_gesendet(bridge, sender, protokoll):
+    assert hook(bridge, {"text": "*Test* `ok`"}) == (200, "ok")
+    assert sender.aufrufe == [(BUBBLE_A, [("**Test** `ok`", "Test ok")])]
+    (felder,) = webhook_felder(protokoll)
+    assert felder == {
+        "route": 1,
+        "zeichen": 11,
+        "stuecke": 1,
+        "nachrichten": ["msg1"],
+        "status": 200,
+        "dauer_ms": felder["dauer_ms"],
+    }
+
+
+def test_zweites_token_geht_in_die_zweite_bubble(bridge, sender):
+    assert hook(bridge, {"text": "x"}, token=TOKEN_B)[0] == 200
+    assert sender.aufrufe[0][0] == BUBBLE_B
+
+
+def test_nur_anhaenge(bridge, sender):
+    nutzlast = {"attachments": [{"fallback": "Kurzfassung", "color": "#ff0000"}]}
+    assert hook(bridge, nutzlast)[0] == 200
+    assert sender.aufrufe[0][1] == [("Kurzfassung", "Kurzfassung")]
+
+
+def test_zusaetzliche_slack_felder_werden_ignoriert(bridge, sender, protokoll):
+    nutzlast = {"text": "x", "blocks": [{"type": "section"}], "username": "u", "channel": "#c"}
+    assert hook(bridge, nutzlast) == (200, "ok")
+    assert webhook_felder(protokoll)[0]["ignoriert"] == ["blocks", "channel", "username"]
+
+
+def test_content_type_mit_zeichensatz(bridge):
+    assert (
+        hook(bridge, {"text": "x"}, kopf={"Content-Type": "application/json; charset=utf-8"})[0]
+        == 200
+    )
+
+
+def test_langer_text_wird_aufgeteilt(bridge, sender, konfig):
+    text = "\n".join(f"Zeile {i:03d}: Prüftext für die Aufteilung." for i in range(60))
+    assert hook(bridge, {"text": text})[0] == 200
+    stuecke = sender.aufrufe[0][1]
+    assert len(stuecke) == 3
+    assert all(len(md) <= konfig.max_zeichen for md, _ in stuecke)
+    assert stuecke[1][0].startswith("(2/3) ")
+
+
+def test_body_genau_an_der_grenze(bridge):
+    rahmen = len(json.dumps({"text": ""}).encode())
+    body = json.dumps({"text": "x" * (MAX_BODY - rahmen)}).encode()
+    assert len(body) == MAX_BODY
+    assert hook(bridge, body)[0] == 200
+
+
+# --- Abweisungen
+
+
+@pytest.mark.parametrize(
+    "pfad",
+    [
+        "/hooks/tokenA_falschfalschfalschfalsch",
+        "/hooks/kurz",
+        "/hooks/",
+        f"/hooks/{TOKEN_A}/mehr",
+        f"/hooks/{TOKEN_A[:-1]}",
+        "/sonstwo",
+        "/healthz",
+    ],
+)
+def test_unbekanntes_token_oder_pfad_404_ohne_detail(bridge, sender, pfad):
+    status, text, _ = anfrage(bridge, "POST", pfad, b'{"text":"x"}', JSON)
+    assert (status, text) == (404, "Not Found")
+    assert sender.aufrufe == []
+
+
+def test_get_auf_hook_404(bridge):
+    assert anfrage(bridge, "GET", f"/hooks/{TOKEN_A}")[0] == 404
+
+
+@pytest.mark.parametrize("kopf", [{"Content-Type": "text/plain"}, {}])
+def test_falscher_content_type_415(bridge, kopf):
+    assert hook(bridge, {"text": "x"}, kopf=kopf)[0] == 415
+
+
+def test_zu_gross_413(bridge, sender):
+    body = json.dumps({"text": "x" * 70 * 1024}).encode()
+    assert hook(bridge, body)[0] == 413
+    assert sender.aufrufe == []
+
+
+@pytest.mark.parametrize(
+    "body",
+    [b"{kaputt", b"\xff\xfe", b"[" * 60000, b"[]", b'"text"', b"{}", b'{"text": ""}'],
+    ids=["kaputt", "kein-utf8", "tief-verschachtelt", "liste", "zeichenkette", "leer", "text-leer"],
+)
+def test_ungueltige_eingabe_400(bridge, sender, body):
+    assert hook(bridge, body)[0] == 400
+    assert sender.aufrufe == []
+
+
+def test_ohne_content_length_411(bridge):
+    antwort = roh(
+        bridge,
+        f"POST /hooks/{TOKEN_A} HTTP/1.1\r\nHost: x\r\n"
+        "Content-Type: application/json\r\n\r\n".encode(),
+    )
+    assert antwort.startswith(b"HTTP/1.0 411 ")
+
+
+def test_chunked_411(bridge):
+    antwort = roh(
+        bridge,
+        f"POST /hooks/{TOKEN_A} HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"
+        "Transfer-Encoding: chunked\r\n\r\n0\r\n\r\n".encode(),
+    )
+    assert antwort.startswith(b"HTTP/1.0 411 ")
+
+
+def test_body_kuerzer_als_angekuendigt_400(bridge):
+    antwort = roh(
+        bridge,
+        f"POST /hooks/{TOKEN_A} HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"
+        'Content-Length: 100\r\n\r\n{"text":"x"}'.encode(),
+        schreiben_schliessen=True,
+    )
+    assert antwort.startswith(b"HTTP/1.0 400 ")
+
+
+def test_langsamer_absender_408(bridge, monkeypatch):
+    monkeypatch.setattr(Handler, "timeout", 0.5)
+    antwort = roh(
+        bridge,
+        f"POST /hooks/{TOKEN_A} HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"
+        'Content-Length: 100\r\n\r\n{"text":'.encode(),
+    )
+    assert antwort.startswith(b"HTTP/1.0 408 ")
+
+
+@pytest.mark.parametrize(
+    "anfrage_roh",
+    [
+        b"PUT /hooks/MARKE4711 HTTP/1.1\r\nHost: x\r\n\r\n",
+        b"GET /MARKE4711 HTTP/9.9\r\n\r\n",
+        b"MARKE4711\r\n\r\n",
+    ],
+)
+def test_fehlerantworten_spiegeln_nichts_aus_der_anfrage(bridge, anfrage_roh):
+    antwort = roh(bridge, anfrage_roh)
+    assert antwort
+    assert b"MARKE4711" not in antwort
+    assert b"Python" not in antwort
+
+
+# --- Rainbow-Fehler
+
+
+@pytest.mark.parametrize(
+    ("fehler", "status"),
+    [
+        (RainbowFehler("join: abgelehnt", 403, 403000), 502),
+        (RainbowFehler("Rainbow nicht erreichbar"), 502),
+        (RainbowUeberlastet("Nachricht: Ratenlimit", 429), 503),
+        (LoginGesperrt("Login-Sperre aktiv, noch 900 s"), 503),
+        (Zeitueberschreitung("Sendefrist überschritten"), 504),
+    ],
+)
+def test_rainbow_fehler(bridge, sender, protokoll, fehler, status):
+    sender.fehler = fehler
+    assert hook(bridge, {"text": "x"})[0] == status
+    felder = webhook_felder(protokoll)[0]
+    assert felder["fehler"] == str(fehler)
+    assert felder["gesendet"] == "0/1"
+
+
+def test_teilweise_gesendet_steht_im_log(bridge, sender, protokoll):
+    fehler = RainbowFehler("Nachricht: abgelehnt", 500)
+    fehler.gesendet = ["msg1"]
+    sender.fehler = fehler
+    text = "\n".join("y" * 90 for _ in range(30))
+    assert hook(bridge, {"text": text})[0] == 502
+    felder = webhook_felder(protokoll)[0]
+    assert (felder["gesendet"], felder["nachrichten"]) == ("1/3", ["msg1"])
+    assert felder["rainbow_status"] == 500
+
+
+def test_log_ohne_token_bubble_und_inhalt(bridge, sender, protokoll):
+    hook(bridge, {"text": "Geheimer Alarmtext"})
+    hook(bridge, {"text": "Geheimer Alarmtext"}, token="tokenA_falschfalschfalschfalsch")
+    sender.fehler = RainbowFehler("join: abgelehnt", 403, 403000)
+    hook(bridge, {"text": "Geheimer Alarmtext"})
+    zeilen = " ".join(f"{r.getMessage()} {getattr(r, 'felder', '')}" for r in protokoll.records)
+    assert "msg1" in zeilen and "abgewiesen" in zeilen
+    for verboten in (TOKEN_A, BUBBLE_A, "Alarmtext", "falschfalsch"):
+        assert verboten not in zeilen

@@ -1,0 +1,149 @@
+# SPDX-License-Identifier: Apache-2.0
+from pathlib import Path
+
+import pytest
+from testdaten import APP_SECRET, BUBBLE_A, BUBBLE_B, ENV, PASSWORT, TOKEN_A, TOKEN_B
+
+from alertbridge import __version__, config
+from alertbridge.config import KonfigFehler
+
+PFLICHT = (
+    "RAINBOW_HOST",
+    "RAINBOW_APP_ID",
+    "RAINBOW_APP_SECRET",
+    "RAINBOW_LOGIN",
+    "RAINBOW_PASSWORD",
+    "BRIDGE_ROUTES",
+)
+
+
+def laden(**aenderungen: str) -> config.Konfig:
+    return config.laden({**ENV, **aenderungen})
+
+
+def fehler(**aenderungen: str) -> str:
+    with pytest.raises(KonfigFehler) as info:
+        laden(**aenderungen)
+    return str(info.value)
+
+
+def test_gueltige_konfiguration_mit_standardwerten():
+    k = laden()
+    assert k.rainbow_host == "rainbow.beispiel.invalid"
+    assert [(r.nummer, r.token, r.bubble) for r in k.routen] == [
+        (1, TOKEN_A, BUBBLE_A),
+        (2, TOKEN_B, BUBBLE_B),
+    ]
+    assert (k.port, k.max_zeichen, k.sprache, k.log_stufe) == (8080, 1000, "de", "INFO")
+    assert k.version == f"v{__version__}+abc1234"
+
+
+def test_alle_fehlenden_pflichtvariablen_auf_einmal():
+    with pytest.raises(KonfigFehler) as info:
+        config.laden({})
+    for name in PFLICHT:
+        assert f"{name} fehlt" in str(info.value)
+
+
+def test_platzhalter_aus_der_vorlage_gelten_als_fehlend():
+    meldung = fehler(RAINBOW_APP_ID="<appId>", BRIDGE_ROUTES="<token1>=<bubbleId1>")
+    assert "RAINBOW_APP_ID fehlt" in meldung
+    assert "BRIDGE_ROUTES fehlt" in meldung
+
+
+def test_env_example_ergibt_nur_fehlende_geheimnisse():
+    """Die Vorlage selbst ist gültig formatiert; es fehlen nur die Platzhalter-Werte."""
+    vorlage = Path(__file__).parent.parent / "env.example"
+    env = {}
+    for zeile in vorlage.read_text(encoding="utf-8").splitlines():
+        if zeile and not zeile.startswith("#"):
+            name, _, wert = zeile.partition("=")
+            env[name] = wert
+    with pytest.raises(KonfigFehler) as info:
+        config.laden(env)
+    assert str(info.value).split("; ") == [
+        "RAINBOW_APP_ID fehlt",
+        "RAINBOW_APP_SECRET fehlt",
+        "RAINBOW_LOGIN fehlt",
+        "RAINBOW_PASSWORD fehlt",
+        "BRIDGE_ROUTES fehlt",
+    ]
+
+
+@pytest.mark.parametrize("wert", ['"Passwort1"', "'Passwort1'", "Passwort1 ", " Passwort1"])
+def test_anfuehrungszeichen_und_randleerzeichen_ohne_wert_in_der_meldung(wert):
+    meldung = fehler(RAINBOW_PASSWORD=wert)
+    assert "RAINBOW_PASSWORD" in meldung
+    assert PASSWORT not in meldung
+
+
+@pytest.mark.parametrize("host", ["https://openrainbow.com", "openrainbow.com/api", "a b"])
+def test_host_ohne_schema_und_pfad(host):
+    assert "RAINBOW_HOST" in fehler(RAINBOW_HOST=host)
+
+
+def test_host_mit_port_ist_erlaubt():
+    assert laden(RAINBOW_HOST="127.0.0.1:8443").rainbow_host == "127.0.0.1:8443"
+
+
+def test_login_ohne_doppelpunkt():
+    assert "RAINBOW_LOGIN" in fehler(RAINBOW_LOGIN="bot:x@beispiel.invalid")
+
+
+@pytest.mark.parametrize(
+    ("routen", "erwartet"),
+    [
+        (f"{TOKEN_A}", "Eintrag 1: erwartet token=bubbleId"),
+        (f"{TOKEN_A}={BUBBLE_A},kurz={BUBBLE_B}", "Eintrag 2: Token kürzer als 20"),
+        (f"{TOKEN_A}={BUBBLE_A},{TOKEN_A}={BUBBLE_B}", "Eintrag 2: Token doppelt"),
+        (f"{TOKEN_A}/x={BUBBLE_A}", "Eintrag 1: erwartet token=bubbleId"),
+        (f"{TOKEN_A}=", "Eintrag 1: erwartet token=bubbleId"),
+    ],
+)
+def test_routen_fehler_nennen_nur_die_position(routen, erwartet):
+    meldung = fehler(BRIDGE_ROUTES=routen)
+    assert erwartet in meldung
+    assert TOKEN_A not in meldung and BUBBLE_A not in meldung
+
+
+def test_dieselbe_bubble_fuer_mehrere_tokens():
+    k = laden(BRIDGE_ROUTES=f"{TOKEN_A}={BUBBLE_A},{TOKEN_B}={BUBBLE_A}")
+    assert {r.bubble for r in k.routen} == {BUBBLE_A}
+
+
+@pytest.mark.parametrize("wert", ["99", "4001", "tausend", "-5"])
+def test_max_zeichen_ausserhalb_der_grenzen(wert):
+    assert "BRIDGE_MAX_CHARS muss eine Zahl von 100 bis 4000" in fehler(BRIDGE_MAX_CHARS=wert)
+
+
+def test_max_zeichen_obergrenze_4000():
+    assert laden(BRIDGE_MAX_CHARS="4000").max_zeichen == 4000
+
+
+@pytest.mark.parametrize(
+    ("name", "wert"),
+    [
+        ("BRIDGE_PORT", "0"),
+        ("BRIDGE_PORT", "70000"),
+        ("BRIDGE_LANG", "deutsch"),
+        ("LOG_LEVEL", "laut"),
+        ("GIT_COMMIT", "nicht-hex"),
+    ],
+)
+def test_ungueltige_optionale_werte(name, wert):
+    assert name in fehler(**{name: wert})
+
+
+def test_log_stufe_ohne_rücksicht_auf_schreibweise():
+    assert laden(LOG_LEVEL="debug").log_stufe == "DEBUG"
+
+
+def test_ohne_commit_zeigt_die_version_unbekannt():
+    env = {k: v for k, v in ENV.items() if k != "GIT_COMMIT"}
+    assert config.laden(env).version == f"v{__version__}+unbekannt"
+
+
+def test_repr_enthaelt_keine_geheimnisse():
+    text = repr(laden())
+    for geheim in (PASSWORT, APP_SECRET, TOKEN_A, BUBBLE_A, "bot@beispiel.invalid"):
+        assert geheim not in text

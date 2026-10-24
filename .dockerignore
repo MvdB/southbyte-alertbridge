@@ -1,0 +1,5 @@
+# Positivliste: Nur der Quelltext geht in den Build-Kontext – keine .env, nichts aus lokal/.
+*
+!src/
+**/__pycache__
+**/*.py[cod]

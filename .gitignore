@@ -1,0 +1,26 @@
+# Lokale Ablage: Spike-Protokolle, Notizen, Auftrag – nie committen
+lokal/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+build/
+dist/
+*.egg-info/
+
+# Geheimnisse und Logs
+.env
+.env.*
+*.env
+*.log
+*.bak
+
+# IDE und Betriebssystem
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+Desktop.ini

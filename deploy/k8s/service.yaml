@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: Apache-2.0
+# Nur clusterintern erreichbar: kein Ingress, kein NodePort, kein LoadBalancer.
+apiVersion: v1
+kind: Service
+metadata:
+  name: southbyte-alertbridge
+  labels:
+    app.kubernetes.io/name: southbyte-alertbridge
+spec:
+  type: ClusterIP
+  selector:
+    app.kubernetes.io/name: southbyte-alertbridge
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP

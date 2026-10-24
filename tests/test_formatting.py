@@ -1,0 +1,212 @@
+# SPDX-License-Identifier: Apache-2.0
+import random
+
+import pytest
+
+from alertbridge.formatting import (
+    KUERZUNGSHINWEIS,
+    MAX_STUECKE,
+    PRAEFIX_LAENGE,
+    aufteilen,
+    markdown_zu_klartext,
+    slack_zu_markdown,
+    text_aus_nutzlast,
+    zerlegen,
+)
+
+# Nachgebaut nach dem Format der Slack-Alerts von LiteLLM (Referenzfall, keine echten Daten).
+LITELLM_TEXT = (
+    "[Num Alerts: 2]\n\n"
+    "Alert type: `llm_exceptions`\n"
+    "Level: `High`\n"
+    "Timestamp: `14:03:22`\n\n"
+    "Message: LLM-Aufruf fehlgeschlagen: *Zeitüberschreitung* beim Anbieter 🔥\n\n"
+    "Proxy URL: `https://gateway.beispiel.invalid`"
+)
+LITELLM_BUDGET = "Budget Alert: `user_budget` 🚨\n*Ausgaben:* `12.5`\n*Budget:* `10.0`"
+
+
+def test_litellm_alert():
+    markdown = slack_zu_markdown(LITELLM_TEXT)
+    assert markdown == LITELLM_TEXT.replace("*Zeitüberschreitung*", "**Zeitüberschreitung**")
+    assert markdown_zu_klartext(markdown) == (
+        "[Num Alerts: 2]\n\n"
+        "Alert type: llm_exceptions\n"
+        "Level: High\n"
+        "Timestamp: 14:03:22\n\n"
+        "Message: LLM-Aufruf fehlgeschlagen: Zeitüberschreitung beim Anbieter 🔥\n\n"
+        "Proxy URL: https://gateway.beispiel.invalid"
+    )
+
+
+def test_litellm_budget_alert():
+    assert slack_zu_markdown(LITELLM_BUDGET) == (
+        "Budget Alert: `user_budget` 🚨\n**Ausgaben:** `12.5`\n**Budget:** `10.0`"
+    )
+
+
+def test_generisches_slack_beispiel():
+    url = "https://ci.beispiel.invalid/lauf/42?a=1&b=2"
+    text = f"*Deployment* fertig: <{url.replace('&', '&amp;')}|Lauf 42> &amp; Tests grün ✅"
+    markdown = slack_zu_markdown(text)
+    assert markdown == f"**Deployment** fertig: [Lauf 42]({url}) & Tests grün ✅"
+    assert markdown_zu_klartext(markdown) == f"Deployment fertig: Lauf 42 ({url}) & Tests grün ✅"
+
+
+@pytest.mark.parametrize(
+    ("slack", "markdown"),
+    [
+        ("`*nicht fett*` und *fett*", "`*nicht fett*` und **fett**"),
+        ("```\n*bleibt* im Block\n```", "```\n*bleibt* im Block\n```"),
+        ("a &lt;b&gt; &amp;lt;", "a <b> &lt;"),
+        ("`a &lt; b`", "`a < b`"),
+        ("<https://beispiel.invalid/x>", "<https://beispiel.invalid/x>"),
+        ("<!channel> Achtung <@U123>", "<!channel> Achtung <@U123>"),
+        ("2*3*4 bleibt", "2*3*4 bleibt"),
+        ("* Liste", "* Liste"),
+        ("**schon Markdown**", "**schon Markdown**"),
+        ("*Größe*: *Ölstand*!", "**Größe**: **Ölstand**!"),
+        ("<mailto:team@beispiel.invalid|Team>", "[Team](mailto:team@beispiel.invalid)"),
+    ],
+)
+def test_slack_zu_markdown(slack, markdown):
+    assert slack_zu_markdown(slack) == markdown
+
+
+def test_klartext_aus_codeblock_und_autolink():
+    assert markdown_zu_klartext("```text\nZeile\n```\n<https://beispiel.invalid>") == (
+        "Zeile\n\nhttps://beispiel.invalid"
+    )
+
+
+# --- Nutzlast
+
+
+def test_text_hat_vorrang_vor_anhaengen():
+    text, ignoriert = text_aus_nutzlast({"text": " Hallo ", "attachments": [{"fallback": "x"}]})
+    assert (text, ignoriert) == ("Hallo", ["attachments"])
+
+
+def test_anhaenge_fallback_sonst_titel_und_text():
+    nutzlast = {
+        "attachments": [
+            {"fallback": "Kurzfassung", "title": "nicht genutzt", "color": "#ff0000"},
+            {"title": "Titel", "text": "Inhalt"},
+            {"text": "nur Text"},
+            "kein Objekt",
+            {"color": "#00ff00"},
+        ]
+    }
+    assert text_aus_nutzlast(nutzlast) == ("Kurzfassung\n\nTitel\nInhalt\n\nnur Text", [])
+
+
+def test_zusaetzliche_felder_werden_als_ignoriert_gemeldet():
+    nutzlast = {"text": "x", "blocks": [], "username": "u", "icon_emoji": ":x:", "channel": "#c"}
+    assert text_aus_nutzlast(nutzlast)[1] == ["blocks", "channel", "icon_emoji", "username"]
+
+
+@pytest.mark.parametrize(
+    "nutzlast",
+    [
+        {},
+        {"text": ""},
+        {"text": "   "},
+        {"text": 5},
+        {"attachments": []},
+        {"attachments": "x"},
+        [],
+        "x",
+        None,
+    ],
+)
+def test_nichts_verwertbares(nutzlast):
+    assert text_aus_nutzlast(nutzlast)[0] is None
+
+
+# --- Aufteilen
+
+
+def test_kurzer_text_ein_stueck_ohne_praefix():
+    assert aufteilen("Zeile 1\nZeile 2", 100) == ["Zeile 1\nZeile 2"]
+
+
+def test_aufteilen_an_zeilengrenzen_mit_praefix_ab_dem_zweiten_stueck():
+    zeilen = [f"Zeile {i:02d}: " + "x" * 40 for i in range(6)]  # je 50 Zeichen
+    stuecke = aufteilen("\n".join(zeilen), 110)
+    assert stuecke == [
+        "\n".join(zeilen[0:2]),
+        "(2/3) " + "\n".join(zeilen[2:4]),
+        "(3/3) " + "\n".join(zeilen[4:6]),
+    ]
+
+
+def test_zu_lange_einzelzeile_wird_mitten_getrennt():
+    stuecke = aufteilen("a" * 250, 100)
+    assert stuecke == ["a" * 100, "(2/3) " + "a" * 94, "(3/3) " + "a" * 56]
+
+
+def test_mehr_als_fuenf_stuecke_werden_gekuerzt():
+    text = "\n".join(f"Zeile {i:03d} " + "y" * 80 for i in range(40))
+    stuecke = aufteilen(text, 200)
+    assert len(stuecke) == MAX_STUECKE
+    assert stuecke[-1].startswith(f"({MAX_STUECKE}/{MAX_STUECKE}) ")
+    assert stuecke[-1].endswith(KUERZUNGSHINWEIS)
+    assert all(len(s) <= 200 for s in stuecke)
+
+
+def test_leerzeilen_an_stueckgrenzen_entfallen():
+    stuecke = aufteilen("a" * 90 + "\n\n\n" + "b" * 90, 100)
+    assert stuecke == ["a" * 90, "(2/2) " + "b" * 90]
+
+
+# --- Eigenschaften (zufällige Eingaben, feste Seeds)
+
+# Ohne Auszeichnungen: kein *, `, <, &, und kein [ (sonst entstehen Markdown-Links „[x](y)“).
+ZEICHEN = "abcxyzäöüßABC0123 .,:;!?-_(){}#%/🔥✅"
+SLACK_ZEICHEN = ZEICHEN + "[]**``"
+
+
+def zufallstext(rnd: random.Random, zeichen: str) -> str:
+    zeilen = []
+    for _ in range(rnd.randint(0, 60)):
+        laenge = rnd.choice([0, rnd.randint(1, 80), rnd.randint(80, 600)])
+        zeilen.append("".join(rnd.choice(zeichen) for _ in range(laenge)))
+    return "\n".join(zeilen)
+
+
+@pytest.mark.parametrize("seed", range(300))
+def test_eigenschaften_aufteilen(seed):
+    rnd = random.Random(seed)
+    text = zufallstext(rnd, ZEICHEN)
+    limit = rnd.randint(100, 1200)
+    roh = zerlegen(text, limit, limit - PRAEFIX_LAENGE)
+    # Zusammenfügen ergibt den Inhalt, Reihenfolge erhalten.
+    assert "".join(roh) == text
+    for nr, stueck in enumerate(roh):
+        budget = limit if nr == 0 else limit - PRAEFIX_LAENGE
+        assert len(stueck.removesuffix("\n")) <= budget
+    stuecke = aufteilen(text, limit)
+    assert all(len(s) <= limit for s in stuecke)
+    assert 1 <= len(stuecke) <= MAX_STUECKE
+    inhalt = [s.strip("\n") for s in roh if s.strip("\n")] or [""]
+    if len(inhalt) <= MAX_STUECKE:
+        n = len(inhalt)
+        assert stuecke == [
+            s if k == 1 or n == 1 else f"({k}/{n}) {s}" for k, s in enumerate(inhalt, 1)
+        ]
+    else:
+        assert stuecke[-1].endswith(KUERZUNGSHINWEIS)
+
+
+@pytest.mark.parametrize("seed", range(200))
+def test_eigenschaft_text_ohne_slack_markup_bleibt_unveraendert(seed):
+    text = zufallstext(random.Random(seed), ZEICHEN)
+    assert slack_zu_markdown(text) == text
+    assert markdown_zu_klartext(text) == text
+
+
+@pytest.mark.parametrize("seed", range(200))
+def test_eigenschaft_umsetzung_ist_idempotent(seed):
+    text = zufallstext(random.Random(seed), SLACK_ZEICHEN)
+    einmal = slack_zu_markdown(text)
+    assert slack_zu_markdown(einmal) == einmal

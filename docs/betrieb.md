@@ -1,0 +1,283 @@
+# Betrieb
+
+```
+Absender-Pod ──POST /hooks/<token>──▶ Bridge (ClusterIP) ──HTTPS ausgehend, ggf. via Proxy──▶ Rainbow
+```
+
+Die Bridge nimmt nur clusterintern Anfragen an und baut selbst nur ausgehende
+HTTPS-Verbindungen auf. Rainbow ruft sie nie zurück.
+
+## 1. Rainbow vorbereiten
+
+1. **Anwendung:** im Rainbow-Hub (developers.openrainbow.com) anlegen. Das liefert App-ID
+   und App-Secret.
+   - Sandbox- und Produktions-Apps sind getrennt; eine Sandbox-App-ID gilt nicht in der
+     Produktion und umgekehrt.
+   - Für die Produktion muss die App im Hub deployt sein, und der Betreiber braucht ein
+     Rainbow-Abonnement.
+2. **Technischer Nutzer:** einen eigenen Rainbow-Nutzer für die Bridge anlegen, z. B.
+   „Alert Bridge“. Die Nachrichten erscheinen unter seinem Namen; die Bridge meldet sich mit
+   seinem Login und Passwort an.
+3. **Mitgliedschaft:**
+   - Der Eigentümer der Bubble lädt den technischen Nutzer als Mitglied ein.
+   - Der Nutzer nimmt die Einladung einmal im Rainbow-Client an.
+   - Die Bubble bleibt geschlossen, ohne öffentlichen Einladungslink.
+4. **Bubble-ID ermitteln:** `python werkzeuge/rainbow_spike.py --bubbles`.
+   - Der Befehl liest `RAINBOW_*` aus der `.env`, meldet sich genau einmal an und zeigt Name
+     und ID der Bubbles des Nutzers.
+   - Ausgegeben wird nur auf der Konsole.
+5. **Tokens erzeugen:** je Bubble bzw. Meldungsart eines, z. B. mit
+   `python -c "import secrets; print(secrets.token_urlsafe(32))"`. Tokens sind Geheimnisse,
+   wie die Pfade von Slack-Webhooks.
+
+## 2. Konfiguration
+
+Nur über Umgebungsvariablen; Vorlage ist `env.example`. Fehler meldet die Bridge beim Start
+gesammelt, nur mit Variablennamen, und endet mit Exit-Code 2.
+
+| Variable | Pflicht | Bedeutung |
+|---|---|---|
+| `RAINBOW_HOST` | ja | `openrainbow.com` (Betrieb) oder `sandbox.openrainbow.com` |
+| `RAINBOW_APP_ID`, `RAINBOW_APP_SECRET` | ja | Anwendung aus dem Rainbow-Hub |
+| `RAINBOW_LOGIN`, `RAINBOW_PASSWORD` | ja | technischer Nutzer |
+| `BRIDGE_ROUTES` | ja | `token1=bubbleId1,token2=bubbleId2`; Token mindestens 20 Zeichen aus `A–Z a–z 0–9 _ -` |
+| `BRIDGE_PORT` | nein | Standard `8080`; in Kubernetes nicht setzen |
+| `BRIDGE_MAX_CHARS` | nein | Standard `1000`, höchstens `4000`; Werte über 1000 nur nach Absprache mit ALE |
+| `BRIDGE_LANG` | nein | Standard `de` |
+| `LOG_LEVEL` | nein | Standard `INFO` |
+| `GIT_COMMIT` | nein | setzt der Image-Bau; erscheint als `v<version>+<commit>` |
+| `HTTPS_PROXY`, `NO_PROXY`, `SSL_CERT_FILE` | nein | Proxy und eigenes CA-Bundle, siehe Abschnitt 6 |
+
+**Format der `.env`:** `NAME=wert`, ohne Anführungszeichen, ohne `export`, Kommentare nur
+als eigene Zeile.
+- Wörtlich übernehmen `docker run --env-file` und `kubectl create secret --from-env-file`,
+  geprüft mit `$`, `#`, `\`, `%`, Anführungszeichen und `=` im Wert.
+- **Nicht** wörtlich arbeitet `uv run --env-file`: uv ersetzt `$…` und `${…}`, schneidet ab
+  ` #` ab und verwirft nach einem Parse-Fehler alle folgenden Zeilen. Ein Passwort mit `$`
+  kommt dann falsch an, und Rainbow lehnt den Login ab.
+- Anführungszeichen oder Leerzeichen am Rand eines Werts weist die Bridge beim Start
+  zurück, damit sie nicht als falsches Passwort Fehlversuche erzeugen.
+
+## 3. Image bauen
+
+Die Python-Version steht nur in `.python-version`, die Bridge-Version nur in
+`src/alertbridge/__init__.py`. Der Bau bricht ab, wenn das Basis-Image, `PYTHON_VERSION` und
+`VERSION` nicht zusammenpassen.
+
+```bash
+docker build \
+  --build-arg PYTHON_VERSION="$(cat .python-version)" \
+  --build-arg VERSION="$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' src/alertbridge/__init__.py)" \
+  --build-arg GIT_COMMIT="$(git rev-parse --short=7 HEAD)" \
+  -t southbyte-alertbridge .
+```
+
+PowerShell:
+
+```powershell
+$py = (Get-Content .python-version).Trim()
+$ver = (Select-String -Path src/alertbridge/__init__.py -Pattern '__version__ = "(.+)"').Matches[0].Groups[1].Value
+docker build --build-arg PYTHON_VERSION=$py --build-arg VERSION=$ver --build-arg GIT_COMMIT=$(git rev-parse --short=7 HEAD) -t southbyte-alertbridge .
+```
+
+Eigenschaften des Images:
+
+| Eigenschaft | Wert |
+|---|---|
+| Basis | `python:3.14.9-slim`, per Digest gepinnt |
+| Zusätzlich installiert | nichts |
+| Größe entpackt (Dateisystem) | 130,8 MB; `docker image ls` zeigt 178 MB |
+| Download des Basis-Images (komprimiert, amd64) | 43,5 MB |
+| Anteil der Bridge | 107 kB (Quelltext 66 KB) |
+| Laufzeit-Nutzer | `10001:10001` |
+| Lauschender Port | nur TCP 8080 |
+| Speicher nach Start und einer Anfrage | 24 MiB |
+
+## 4. Starten
+
+**Lokal mit Docker:**
+
+```bash
+docker run --rm --env-file .env -p 127.0.0.1:8080:8080 \
+  --read-only --cap-drop ALL --security-opt no-new-privileges southbyte-alertbridge
+curl http://127.0.0.1:8080/healthz      # → v0.1.0+<commit>
+```
+
+**Lokal ohne Container (Entwicklung, PowerShell):** Zuerst die `.env` wörtlich laden.
+Danach starten; die Variablen gelten nur in diesem Terminal.
+
+```powershell
+Get-Content -Encoding UTF8 .env | Where-Object { $_ -match '^[A-Za-z_]\w*=' } | ForEach-Object { $n, $w = $_ -split '=', 2; Set-Item "env:$n" $w }
+uv run python -m alertbridge
+```
+
+Ist dem installierten uv die Version aus `.python-version` noch unbekannt, uv aktualisieren
+oder vorübergehend `uv run --python 3.14 …` verwenden.
+
+**Kubernetes:** Die Kustomize-Basis liegt in `deploy/k8s` (ohne Namespace). Das Secret
+entsteht aus derselben `.env`. Zeilen für `werkzeuge/` (`SPIKE_*`) stören nicht, gehören
+aber nicht hinein.
+
+```bash
+kubectl create secret generic southbyte-alertbridge --from-env-file=.env -n <namespace>
+kubectl apply -k deploy/k8s -n <namespace>
+```
+
+- Image-Name und Tag stehen in `deploy/k8s/kustomization.yaml` (`images:`) und lassen sich
+  im Overlay überschreiben, z. B. auf einen Digest.
+- Für die private Registry ein Image-Pull-Secret am ServiceAccount des Namespace oder per
+  Overlay ergänzen.
+- `deploy/k8s/secret.example.yaml` zeigt nur den Aufbau des Secrets.
+
+Beim Start ruft die Bridge Rainbow nicht auf; der erste Login folgt mit der ersten Sendung.
+`/healthz` prüft nur, ob der Prozess antwortet. Bei `SIGTERM` nimmt die Bridge keine neuen
+Anfragen mehr an, lässt laufende Sendungen bis zu 10 s fertig laufen und endet mit Exit-Code
+0 (`terminationGracePeriodSeconds: 15`).
+
+## 5. Absender anbinden
+
+Allgemein: die Slack-Webhook-URL des Absenders ersetzen durch
+`http://southbyte-alertbridge.<namespace>.svc:8080/hooks/<token>`.
+
+Der Absender-Pod **und** sein Namespace brauchen das Label
+`southbyte-alertbridge/absender: "true"`, sonst blockt die NetworkPolicy:
+
+```bash
+kubectl label namespace <namespace-des-absenders> southbyte-alertbridge/absender=true
+# und im Pod-Template des Absenders:  metadata.labels: southbyte-alertbridge/absender: "true"
+```
+
+Antworten der Bridge:
+
+| Fall | Antwort |
+|---|---|
+| alles gesendet | `200` mit Body `ok` |
+| ungültige Eingabe | `4xx` |
+| Rainbow-Fehler | `502` |
+| Login-Sperre oder Ratenlimit | `503` |
+| Zeitüberschreitung | `504` |
+
+Die Bridge wiederholt nichts und speichert nichts zwischen.
+
+### Beispiel LiteLLM
+
+Schlüssel laut LiteLLM-Doku (Alerting):
+
+```yaml
+general_settings:
+  alerting: ["slack"]
+  alert_to_webhook_url:          # optional, sonst Umgebungsvariable SLACK_WEBHOOK_URL
+    llm_exceptions: "http://southbyte-alertbridge.<namespace>.svc:8080/hooks/<token-a>"
+    budget_alerts:  "http://southbyte-alertbridge.<namespace>.svc:8080/hooks/<token-b>"
+  alert_types: ["llm_exceptions", "budget_alerts"]   # bewusst einschränken
+litellm_settings:
+  redact_messages_in_exceptions: true
+```
+
+LiteLLM sendet nur `{"text": "…"}` und wertet die Antwort nur fürs Debug-Log aus.
+Funktionstest am LiteLLM-Proxy:
+
+```bash
+curl 'http://<litellm>:4000/health/services?service=slack' -H "Authorization: Bearer <LiteLLM-Schlüssel>"
+```
+
+## 6. Netzwerk
+
+- **Eingehend:** kein Ingress, kein NodePort, kein LoadBalancer. Der Service ist ClusterIP.
+  Die NetworkPolicy erlaubt nur TCP 8080 von gelabelten Absendern; Verbindungen vom eigenen
+  Knoten (Probes) erlaubt Kubernetes immer.
+- **Ausgehend:** DNS (CoreDNS mit Label `k8s-app: kube-dns` im Namespace `kube-system`) und
+  TCP 443. Weicht das DNS-Label in der Distribution ab, die Policy anpassen.
+- **Proxy:** `HTTPS_PROXY` und `NO_PROXY` ins Secret aufnehmen und in der NetworkPolicy statt
+  „443 überall“ den auskommentierten Proxy-Block verwenden.
+- **TLS-Inspektion:** das CA-Bundle als ConfigMap einhängen und `SSL_CERT_FILE` darauf
+  zeigen lassen.
+- Die Bridge folgt keinen HTTP-Weiterleitungen, damit Auth-Header nicht an ein anderes Ziel
+  gehen.
+
+## 7. Datenschutz
+
+Alert-Texte verlassen die eigene Infrastruktur und landen in der Rainbow-Cloud.
+- In LiteLLM `litellm_settings.redact_messages_in_exceptions: true` setzen und
+  `general_settings.alert_types` auf das Nötige beschränken.
+- Die Bridge selbst loggt keine Inhalte, Tokens, Passwörter oder Bubble-IDs. Im Log stehen
+  nur Route-Nummer, Länge, Anzahl Stücke, Status, Dauer und die Rainbow-Nachrichten-IDs.
+
+## 8. Logs
+
+Je Ereignis eine JSON-Zeile auf stdout: `zeit` (UTC), `stufe`, `quelle`, `ereignis` und
+Zusatzfelder.
+
+| Ereignis | Bedeutung |
+|---|---|
+| `gestartet` | Version, Port, Anzahl Routen, Rainbow-Host |
+| `angemeldet`, `JWT erneuert` | Login bzw. Erneuern erfolgreich, `gueltig_min` |
+| `Webhook` | eine Sendung: `route` (Position in `BRIDGE_ROUTES`), `zeichen`, `stuecke`, `nachrichten`, `status`, `dauer_ms`; bei Fehlern `fehler`, `gesendet` (z. B. `1/3`), `rainbow_status`, `rainbow_code` |
+| `abgewiesen` | unbekanntes Token oder unbekannter Pfad (`404`) |
+| `Login abgelehnt` | `rainbow_code`, `fehlversuche`, `sperre_s` |
+| `Konfiguration ungültig` | Liste der Fehler beim Start |
+| `Signal empfangen`, `beendet` | geordnetes Ende |
+
+## 9. Fehlerbilder
+
+| Bild | Ursache | Abhilfe |
+|---|---|---|
+| Start endet mit Exit 2, `Konfiguration ungültig` | Variable fehlt, Platzhalter, Anführungszeichen, ungültiges Format | genannte Variablen in `.env` bzw. Secret korrigieren |
+| `404`, `abgewiesen` | Token in der URL passt zu keiner Route | URL des Absenders mit `BRIDGE_ROUTES` abgleichen |
+| `400` / `411` / `413` / `415` | kein verwertbarer Text, keine Länge, mehr als 64 KiB, nicht `application/json` | Absender prüfen |
+| `502`, `Login abgelehnt`, `rainbow_code` 401500 | Login/Passwort oder App-ID/Secret falsch; laut Doku unterscheidet Rainbow das nicht | Werte und Host prüfen (Sandbox-App nur mit `sandbox.openrainbow.com`); `.env` nicht mit `uv run --env-file` laden |
+| `503`, `Login-Sperre aktiv` | 3 abgelehnte Logins in Folge (15 min Pause) oder Kontosperre `401501` (60 min) | Zugangsdaten korrigieren, dann warten oder Passwort zurücksetzen; falsche Versuche während der Sperre starten sie neu |
+| `502`, `join: abgelehnt` o. ä. | vermutlich falsche Bubble-ID oder fehlende Mitgliedschaft; das genaue Fehlerbild ist noch offen (`docs/offene-punkte.md`) | Bubble-ID mit `--bubbles` prüfen, Mitgliedschaft prüfen |
+| `502`, `Rainbow nicht erreichbar` | DNS, Egress, Proxy oder TLS (CA-Bundle) | Abschnitt 6 |
+| `503`, `Ratenlimit` | Rainbow antwortet `429` | Menge der Alerts im Absender senken |
+| `504` | Sendung dauerte über 15 s | Netzweg und Proxy prüfen |
+| Log nennt `gesendet: 1/3` | späteres Stück gescheitert, frühere sind in der Bubble | Ursache wie oben; nichts wird wiederholt |
+
+## 10. Warum keine Webframework-Abhängigkeit
+
+Die Bridge hat zur Laufzeit null Fremdabhängigkeiten. Die Stückliste des Images besteht
+damit nur aus dem Basis-Image und dem eigenen Code; es gibt keine Bibliotheken, deren
+Schwachstellen nachgezogen werden müssten.
+
+`http.server` ist laut Python-Doku nicht für den Produktivbetrieb empfohlen. Die Bridge
+gleicht das so aus:
+- **Eingang:** Socket-Timeout 10 s; Body höchstens 64 KiB (sonst `413`); nur `GET /healthz`
+  und `POST /hooks/<token>`; nur `application/json`.
+- **Antworten:** keine Datei-Ausgabe; Antworten enthalten nie Teile der Anfrage; ungelesene
+  Bodies werden vor dem Schließen verworfen, damit Absender den Statuscode sehen.
+- **Log:** kein Zugriffslog mit Token im Pfad.
+
+Sie läuft nur clusterintern hinter der NetworkPolicy und bekommt Alert-Verkehr, also wenige
+Anfragen.
+
+## 11. CI und Release
+
+Der Workflow `.github/workflows/ci.yml` läuft bei jedem Pull Request und bei jedem Tag `v*`.
+Alle Actions sind per Commit-SHA gepinnt.
+
+- **Pull Request:** ruff, pytest, Image bauen ohne Push, danach die Kette bis `/healthz`
+  (`v<version>+<commit>`) prüfen, Nutzer 10001, nur Port 8080, SIGTERM. Zusätzlich SBOM
+  (CycloneDX und SPDX) und Grype-Scan; Berichte als Artefakte.
+- **Tag:** Der Tag muss `v<VERSION>` lauten, für eine Vorabversion `v<VERSION>-rc.<n>`.
+  Dann folgen:
+  1. Push nach `ghcr.io/mvdb/southbyte-alertbridge:<version>` mit SBOM- und
+     Provenienz-Attestierung.
+  2. Prüfung des gepushten Images, SBOM-Dateien vom Digest, erneuter Scan.
+  3. GitHub-Release mit Beleg, Pull-Befehl und beiden SBOM-Dateien.
+- **Schwelle:** Der Lauf scheitert bei Funden ab `critical`, für die ein Fix verfügbar ist.
+  Die Schwelle lässt sich über die Repo-Variable `GRYPE_SCHWELLE` ändern.
+
+Release anlegen: Version in `src/alertbridge/__init__.py` erhöhen, committen, dann einen
+annotierten Tag pushen. Die Tag-Nachricht wird zum Abschnitt „Änderungen“ im Release.
+
+```bash
+git tag -a v0.1.0 -m "Was sich ändert"
+git push origin v0.1.0
+```
+
+Die Attestierungen am Image ansehen:
+
+```bash
+docker buildx imagetools inspect ghcr.io/mvdb/southbyte-alertbridge:0.1.0 --format '{{json .SBOM}}'
+docker buildx imagetools inspect ghcr.io/mvdb/southbyte-alertbridge:0.1.0 --format '{{json .Provenance}}'
+```
