@@ -12,7 +12,7 @@ import threading
 from datetime import UTC, datetime
 
 from alertbridge import config
-from alertbridge.rainbow import Rainbow
+from alertbridge.rainbow import Rainbow, proxy_quelle
 from alertbridge.server import BridgeServer
 
 NACHLAUF_S = 10
@@ -76,6 +76,7 @@ def main() -> int:
                 "routen": len(konfig.routen),
                 "rainbow_host": konfig.rainbow_host,
                 "max_zeichen": konfig.max_zeichen,
+                "proxy": proxy_quelle(),
             }
         },
     )

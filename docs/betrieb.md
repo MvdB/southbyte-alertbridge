@@ -41,12 +41,13 @@ gesammelt, nur mit Variablennamen, und endet mit Exit-Code 2.
 | `RAINBOW_APP_ID`, `RAINBOW_APP_SECRET` | ja | Anwendung aus dem Rainbow-Hub |
 | `RAINBOW_LOGIN`, `RAINBOW_PASSWORD` | ja | technischer Nutzer |
 | `BRIDGE_ROUTES` | ja | `token1=bubbleId1,token2=bubbleId2`; Token mindestens 20 Zeichen aus `A–Z a–z 0–9 _ -` |
-| `BRIDGE_PORT` | nein | Standard `8080`; in Kubernetes nicht setzen |
+| `BRIDGE_PORT` | nein | Standard `8080`; muss zu `containerPort` im Deployment passen (dort 8080) |
 | `BRIDGE_MAX_CHARS` | nein | Standard `1000`, höchstens `4000`; Werte über 1000 nur nach Absprache mit ALE |
 | `BRIDGE_LANG` | nein | Standard `de` |
 | `LOG_LEVEL` | nein | Standard `INFO` |
 | `GIT_COMMIT` | nein | setzt der Image-Bau; erscheint als `v<version>+<commit>` |
-| `HTTPS_PROXY`, `NO_PROXY`, `SSL_CERT_FILE` | nein | Proxy und eigenes CA-Bundle, siehe Abschnitt 6 |
+| `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | nein | Proxy für die Verbindung zu Rainbow, siehe Abschnitt 6 |
+| `SSL_CERT_FILE` | nein | eigenes CA-Bundle, z. B. bei TLS-Inspektion |
 
 **Format der `.env`:** `NAME=wert`, ohne Anführungszeichen, ohne `export`, Kommentare nur
 als eigene Zeile.
@@ -101,7 +102,7 @@ Eigenschaften des Images:
 ```bash
 docker run --rm --env-file .env -p 127.0.0.1:8080:8080 \
   --read-only --cap-drop ALL --security-opt no-new-privileges southbyte-alertbridge
-curl http://127.0.0.1:8080/healthz      # → v0.1.0+<commit>
+curl http://127.0.0.1:8080/healthz      # → v<version>+<commit>
 ```
 
 **Lokal ohne Container (Entwicklung, PowerShell):** Zuerst die `.env` wörtlich laden.
@@ -115,20 +116,37 @@ uv run python -m alertbridge
 Ist dem installierten uv die Version aus `.python-version` noch unbekannt, uv aktualisieren
 oder vorübergehend `uv run --python 3.14 …` verwenden.
 
-**Kubernetes:** Die Kustomize-Basis liegt in `deploy/k8s` (ohne Namespace). Das Secret
-entsteht aus derselben `.env`. Zeilen für `werkzeuge/` (`SPIKE_*`) stören nicht, gehören
-aber nicht hinein.
+**Kubernetes:** Die Kustomize-Basis liegt in `deploy/k8s` (ohne Namespace). Am
+einfachsten entsteht das Secret aus derselben `.env`. Zeilen für `werkzeuge/` (`SPIKE_*`)
+stören nicht, gehören aber nicht hinein.
 
 ```bash
 kubectl create secret generic southbyte-alertbridge --from-env-file=.env -n <namespace>
 kubectl apply -k deploy/k8s -n <namespace>
 ```
 
+Wer nicht geheime Werte getrennt pflegen will, legt sie in eine ConfigMap gleichen Namens.
+Das Deployment liest zuerst die ConfigMap (optional) und dann das Secret; bei gleichem
+Schlüssel gewinnt laut Kubernetes die letzte Quelle, also das Secret.
+
+| Ablage | Variablen |
+|---|---|
+| ConfigMap (optional) | `RAINBOW_HOST`, `RAINBOW_APP_ID`, `BRIDGE_PORT`, `BRIDGE_LANG`, `BRIDGE_MAX_CHARS`, `LOG_LEVEL`, `NO_PROXY`, Proxy-URLs ohne Zugangsdaten |
+| Secret | `RAINBOW_APP_SECRET`, `RAINBOW_LOGIN`, `RAINBOW_PASSWORD`, `BRIDGE_ROUTES` (die Tokens), Proxy-URLs mit Zugangsdaten |
+
+```bash
+kubectl create configmap southbyte-alertbridge --from-env-file=konfig.env -n <namespace>
+kubectl create secret generic southbyte-alertbridge --from-env-file=.env -n <namespace>
+```
+
+- Den Port bestimmt `containerPort: 8080` im Deployment; Probes und Service hängen daran.
+  Ein abweichender `BRIDGE_PORT` braucht dort dieselbe Zahl.
 - Image-Name und Tag stehen in `deploy/k8s/kustomization.yaml` (`images:`) und lassen sich
   im Overlay überschreiben, z. B. auf einen Digest.
 - Für die private Registry ein Image-Pull-Secret am ServiceAccount des Namespace oder per
   Overlay ergänzen.
-- `deploy/k8s/secret.example.yaml` zeigt nur den Aufbau des Secrets.
+- `deploy/k8s/secret.example.yaml` und `deploy/k8s/configmap.example.yaml` zeigen nur den
+  Aufbau.
 
 Beim Start ruft die Bridge Rainbow nicht auf; der erste Login folgt mit der ersten Sendung.
 `/healthz` prüft nur, ob der Prozess antwortet. Bei `SIGTERM` nimmt die Bridge keine neuen
@@ -137,8 +155,15 @@ Anfragen mehr an, lässt laufende Sendungen bis zu 10 s fertig laufen und endet 
 
 ## 5. Absender anbinden
 
-Allgemein: die Slack-Webhook-URL des Absenders ersetzen durch
-`http://southbyte-alertbridge.<namespace>.svc:8080/hooks/<token>`.
+Die Slack-Webhook-URL des Absenders ersetzen durch
+`http://southbyte-alertbridge.<namespace>.svc.cluster.local:8080/hooks/<token>`.
+
+Der Name folgt dem Kubernetes-Schema `<service>.<namespace>.svc.<cluster-domain>`. Die
+Cluster-Domain ist meist `cluster.local`, kann aber abweichen. Aus einem Pod heraus reicht
+über die DNS-Suchliste meist auch `southbyte-alertbridge.<namespace>.svc`.
+
+Für mehrere Bubbles oder Meldungsarten bekommt jede ihr eigenes Token. Kann der Absender je
+Meldungsart eine eigene Webhook-URL eintragen, landen die Arten so in verschiedenen Bubbles.
 
 Der Absender-Pod **und** sein Namespace brauchen das Label
 `southbyte-alertbridge/absender: "true"`, sonst blockt die NetworkPolicy:
@@ -176,37 +201,35 @@ kein Mensch im Rainbow-Client verwendet, und das Deployment läuft mit genau ein
 - Läuft auf dem Host Watchtower o. ä., die Bridge per Label davon ausnehmen
   (`com.centurylinklabs.watchtower.enable=false`), damit sie nicht ungeprüft getauscht wird.
 
-### Beispiel LiteLLM
-
-Schlüssel laut LiteLLM-Doku (Alerting):
-
-```yaml
-general_settings:
-  alerting: ["slack"]
-  alert_to_webhook_url:          # optional, sonst Umgebungsvariable SLACK_WEBHOOK_URL
-    llm_exceptions: "http://southbyte-alertbridge.<namespace>.svc:8080/hooks/<token-a>"
-    budget_alerts:  "http://southbyte-alertbridge.<namespace>.svc:8080/hooks/<token-b>"
-  alert_types: ["llm_exceptions", "budget_alerts"]   # bewusst einschränken
-litellm_settings:
-  redact_messages_in_exceptions: true
-```
-
-LiteLLM sendet nur `{"text": "…"}` und wertet die Antwort nur fürs Debug-Log aus.
-Funktionstest am LiteLLM-Proxy:
+**Funktionstest** aus dem Absender-Pod oder von einem Rechner, der die Bridge erreicht:
 
 ```bash
-curl 'http://<litellm>:4000/health/services?service=slack' -H "Authorization: Bearer <LiteLLM-Schlüssel>"
+curl -X POST "http://southbyte-alertbridge.<namespace>.svc.cluster.local:8080/hooks/<token>" \
+  -H 'Content-Type: application/json' -d '{"text":"*Test* von der Bridge"}'
+# → ok, und die Nachricht steht in der Bubble; im Log ein „Webhook“ mit Status 200
 ```
 
 ## 6. Netzwerk
 
 - **Eingehend:** kein Ingress, kein NodePort, kein LoadBalancer. Der Service ist ClusterIP.
-  Die NetworkPolicy erlaubt nur TCP 8080 von gelabelten Absendern; Verbindungen vom eigenen
-  Knoten (Probes) erlaubt Kubernetes immer.
-- **Ausgehend:** DNS (CoreDNS mit Label `k8s-app: kube-dns` im Namespace `kube-system`) und
-  TCP 443. Weicht das DNS-Label in der Distribution ab, die Policy anpassen.
-- **Proxy:** `HTTPS_PROXY` und `NO_PROXY` ins Secret aufnehmen und in der NetworkPolicy statt
-  „443 überall“ den auskommentierten Proxy-Block verwenden.
+- **NetworkPolicy:** Ohne Policy ist ein Pod in Kubernetes für jeden Verkehr offen. Die
+  Policy `deploy/k8s/networkpolicy.yaml` gehört zur Bridge und schottet nur deren Pod ab.
+  - **Eingehend** erlaubt sie nur TCP 8080 von Absendern, deren Pod **und** Namespace das
+    Label `southbyte-alertbridge/absender: "true"` tragen. Das Label ist frei gewählt; wer
+    lieber nach Namespace-Namen auswählt, ersetzt den Selektor im Overlay, z. B. durch
+    `kubernetes.io/metadata.name: <namespace>`.
+  - **Ausgehend** erlaubt sie nur DNS (CoreDNS mit Label `k8s-app: kube-dns` im Namespace
+    `kube-system`) und TCP 443. Weicht das DNS-Label in der Distribution ab, die Policy
+    anpassen.
+  - Verbindungen vom eigenen Knoten (Probes des Kubelets) erlaubt Kubernetes immer.
+  - **Wirkung nur mit passendem Netz-Plugin:** Laut Kubernetes-Doku hat eine NetworkPolicy
+    ohne ein Netz-Plugin, das sie umsetzt, keine Wirkung.
+- **Proxy:** Für HTTPS gilt `HTTPS_PROXY`. Ist nur `HTTP_PROXY` gesetzt, nimmt die Bridge
+  diesen auch für HTTPS (Python selbst täte das nicht). `NO_PROXY` gilt wie üblich, und
+  kleingeschriebene Varianten haben Vorrang, wenn beide gesetzt sind und sich
+  widersprechen. Das Start-Log nennt im Feld `proxy`, welcher Proxy gilt, nie die URL.
+  Proxy-URLs mit Zugangsdaten gehören ins Secret. In der NetworkPolicy statt „443 überall“
+  den auskommentierten Proxy-Block verwenden.
 - **TLS-Inspektion:** das CA-Bundle als ConfigMap einhängen und `SSL_CERT_FILE` darauf
   zeigen lassen.
 - Die Bridge folgt keinen HTTP-Weiterleitungen, damit Auth-Header nicht an ein anderes Ziel
@@ -215,8 +238,8 @@ curl 'http://<litellm>:4000/health/services?service=slack' -H "Authorization: Be
 ## 7. Datenschutz
 
 Alert-Texte verlassen die eigene Infrastruktur und landen in der Rainbow-Cloud.
-- In LiteLLM `litellm_settings.redact_messages_in_exceptions: true` setzen und
-  `general_settings.alert_types` auf das Nötige beschränken.
+- Im Absender, soweit er das kann, Inhalte in Alerts schwärzen und nur die nötigen
+  Meldungsarten senden.
 - Die Bridge selbst loggt keine Inhalte, Tokens, Passwörter oder Bubble-IDs. Im Log stehen
   nur Route-Nummer, Länge, Anzahl Stücke, Status, Dauer und die Rainbow-Nachrichten-IDs,
   beim Verbindungsaufbau zusätzlich die Anzahl der S2S-Verbindungen des Nutzers.
@@ -228,7 +251,7 @@ Zusatzfelder.
 
 | Ereignis | Bedeutung |
 |---|---|
-| `gestartet` | Version, Port, Anzahl Routen, Rainbow-Host |
+| `gestartet` | Version, Port, Anzahl Routen, Rainbow-Host, `proxy` (welcher Proxy gilt, ohne URL) |
 | `angemeldet`, `JWT erneuert` | Login bzw. Erneuern erfolgreich, `gueltig_min` |
 | `Verbindung aufgebaut` | Rainbow-Verbindung steht; `verbindungen` = Anzahl der S2S-Verbindungen des Nutzers (erwartet 1) |
 | `Verbindung gestört, baue sie neu auf` | `schritt`, `rainbow_status`, `rainbow_code` des Fehlers vor dem Neuaufbau |

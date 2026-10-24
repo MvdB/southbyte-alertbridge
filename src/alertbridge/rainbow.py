@@ -98,9 +98,32 @@ class _KeineWeiterleitung(urllib.request.HTTPRedirectHandler):
         return None
 
 
-# HTTPS_PROXY/NO_PROXY wirken über den Standard-ProxyHandler, SSL_CERT_FILE über den
-# Standard-Kontext.
+def proxies() -> dict[str, str]:
+    """Proxy-Zuordnung aus der Umgebung, wie urllib sie liest (``<schema>_proxy``).
+
+    Die Bridge spricht nur HTTPS. Ist kein HTTPS-Proxy gesetzt, wohl aber ein HTTP-Proxy,
+    gilt dieser auch für HTTPS – manche Umgebungen setzen nur ``HTTP_PROXY``. ``NO_PROXY``
+    wirkt weiterhin.
+    """
+    zuordnung = dict(urllib.request.getproxies())
+    if "https" not in zuordnung and "http" in zuordnung:
+        zuordnung["https"] = zuordnung["http"]
+    return zuordnung
+
+
+def proxy_quelle() -> str:
+    """Welcher Proxy für HTTPS gilt, fürs Log – nie die URL, sie kann Zugangsdaten enthalten."""
+    zuordnung = urllib.request.getproxies()
+    if "https" in zuordnung:
+        return "HTTPS-Proxy"
+    if "http" in zuordnung:
+        return "HTTP-Proxy, auch für HTTPS"
+    return "keiner"
+
+
+# SSL_CERT_FILE wirkt über den Standard-Kontext.
 _OPENER = urllib.request.build_opener(
+    urllib.request.ProxyHandler(proxies()),
     urllib.request.HTTPSHandler(context=ssl.create_default_context()),
     _KeineWeiterleitung,
 )
