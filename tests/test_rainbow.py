@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
+import base64
 import json
 import logging
 import threading
@@ -7,8 +8,9 @@ from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import urlsplit
 
 import pytest
-from testdaten import APP_SECRET, BUBBLE_A, JETZT, PASSWORT, NetzZugriff, jwt
+from testdaten import APP_SECRET, BUBBLE_A, BUBBLE_B, JETZT, PASSWORT, NetzZugriff, jwt
 
+from alertbridge import rainbow
 from alertbridge.rainbow import (
     CALLBACK_PLATZHALTER,
     KONTO_SPERRE_S,
@@ -31,6 +33,7 @@ APP_AUTH_BEISPIEL = (
 )
 LOGIN_BASIC = "Basic Ym90QGJlaXNwaWVsLmludmFsaWQ6UGFzc3dvcnQx"  # bot@beispiel.invalid:Passwort1
 STUECKE = [("**eins**", "eins"), ("(2/2) zwei", "(2/2) zwei")]
+AUFBAU = ["verbindung", "verbindungen", "join", "konversation"]
 
 
 class Uhr:
@@ -46,30 +49,57 @@ class Uhr:
         return JETZT + (self.t - 1000.0)
 
 
+class EchteUhr:
+    """Echte Zeit, für Tests, in denen Threads wirklich warten."""
+
+    def __call__(self) -> float:
+        return time.monotonic()
+
+    def wand(self) -> float:
+        return time.time()
+
+
 class FakeRainbow:
     """Antwortet wie die genutzten Rainbow-Endpunkte. ``plan[schritt]`` enthält vorgegebene
-    Antworten (Status, Daten) oder Ausnahmen, die der Reihe nach verbraucht werden."""
+    Antworten (Status, Daten) oder Ausnahmen, die der Reihe nach verbraucht werden.
+    ``max_parallel`` zählt, wie viele Aufrufe höchstens gleichzeitig liefen."""
 
-    def __init__(self, uhr: Uhr) -> None:
+    def __init__(self, uhr) -> None:
         self.uhr = uhr
         self.aufrufe: list[dict] = []
         self.plan: dict[str, list] = {}
         self.token_laufzeit = 3600
         self.nachrichten = 0
+        self.verzoegerung = 0.0
+        self.max_parallel = 0
+        self._aktiv = 0
+        self._zaehler = threading.Lock()
 
     def schritte(self) -> list[str]:
         return [a["schritt"] for a in self.aufrufe]
 
     def __call__(self, methode, url, kopf, body, timeout):
-        pfad = urlsplit(url).path
+        with self._zaehler:
+            self._aktiv += 1
+            self.max_parallel = max(self.max_parallel, self._aktiv)
+        try:
+            if self.verzoegerung:
+                time.sleep(self.verzoegerung)
+            return self._antworten(methode, urlsplit(url).path, url, kopf, body, timeout)
+        finally:
+            with self._zaehler:
+                self._aktiv -= 1
+
+    def _antworten(self, methode, pfad, url, kopf, body, timeout):
         schritt = self._schritt(methode, pfad)
+        inhalt = json.loads(body) if body else None
         self.aufrufe.append(
             {
                 "schritt": schritt,
                 "methode": methode,
                 "url": url,
                 "kopf": kopf,
-                "inhalt": json.loads(body) if body else None,
+                "inhalt": inhalt,
                 "timeout": timeout,
             }
         )
@@ -80,7 +110,7 @@ class FakeRainbow:
             if callable(antwort):
                 return antwort()
             return antwort
-        return self._standard(schritt)
+        return self._standard(schritt, inhalt)
 
     @staticmethod
     def _schritt(methode: str, pfad: str) -> str:
@@ -88,8 +118,8 @@ class FakeRainbow:
             return "login"
         if pfad.endswith("/authentication/v1.0/renew"):
             return "renew"
-        if methode == "POST" and pfad.endswith("/ucs/v1.0/connections"):
-            return "verbindung"
+        if pfad.endswith("/ucs/v1.0/connections"):
+            return "verbindung" if methode == "POST" else "verbindungen"
         if pfad.endswith("/join"):
             return "join"
         if pfad.endswith("/conversations"):
@@ -98,15 +128,18 @@ class FakeRainbow:
             return "nachricht"
         return f"unbekannt {methode} {pfad}"
 
-    def _standard(self, schritt: str):
+    def _standard(self, schritt: str, inhalt: object = None):
         if schritt in ("login", "renew"):
             return 200, {"token": jwt(self.uhr.wand() + self.token_laufzeit)}
         if schritt == "verbindung":
             return 201, {"data": {"id": "cnx1", "resource": "s2s_1"}}
+        if schritt == "verbindungen":
+            return 200, {"data": [{"id": "cnx1", "callback_url": CALLBACK_PLATZHALTER}]}
         if schritt == "join":
             return 200, {"role": "member"}
         if schritt == "konversation":
-            return 201, {"data": {"id": "cv1", "peer": BUBBLE_A, "type": "room"}}
+            peer = inhalt["conversation"]["peer"] if isinstance(inhalt, dict) else BUBBLE_A
+            return 201, {"data": {"id": "cv1" if peer == BUBBLE_A else "cv2", "peer": peer}}
         if schritt == "nachricht":
             self.nachrichten += 1
             return 201, {"data": {"id": f"msg{self.nachrichten}"}}
@@ -132,6 +165,10 @@ def abgelehnt(code: int = 401500):
     return 401, {"errorCode": 401, "errorDetailsCode": code, "errorMsg": "Unauthorized"}
 
 
+def fehler(status: int):
+    return status, {"errorCode": status, "errorDetailsCode": status * 1000 + 1}
+
+
 # --- Header
 
 
@@ -149,23 +186,17 @@ def test_login_header(rb, fake):
     assert login["kopf"]["Accept"] == "application/json"
 
 
-# --- Ablauf „zustandslos“
+# --- Gehaltene Verbindung
 
 
-def test_ablauf_reihenfolge_und_inhalte(rb, fake):
+def test_erste_sendung_baut_auf_und_sendet(rb, fake):
     assert rb.senden(BUBBLE_A, STUECKE) == ["msg1", "msg2"]
-    assert fake.schritte() == [
-        "login",
-        "verbindung",
-        "join",
-        "konversation",
-        "nachricht",
-        "nachricht",
-    ]
-    verbindung, join, konversation, nachricht = fake.aufrufe[1:5]
+    assert fake.schritte() == ["login", *AUFBAU, "nachricht", "nachricht"]
+    verbindung, verbindungen, join, konversation, nachricht = fake.aufrufe[1:6]
     assert verbindung["inhalt"] == {
         "connection": {"resource": "alertbridge", "callback_url": CALLBACK_PLATZHALTER}
     }
+    assert verbindungen["methode"] == "GET"
     assert join["url"].endswith(f"/ucs/v1.0/connections/cnx1/rooms/{BUBBLE_A}/join")
     assert join["inhalt"] is None
     assert konversation["inhalt"] == {"conversation": {"type": "room", "peer": BUBBLE_A}}
@@ -178,20 +209,73 @@ def test_ablauf_reihenfolge_und_inhalte(rb, fake):
         }
     }
     for aufruf in fake.aufrufe[1:]:
-        assert aufruf["methode"] == "POST"
+        assert aufruf["methode"] == ("GET" if aufruf["schritt"] == "verbindungen" else "POST")
         assert aufruf["kopf"]["Authorization"].startswith("Bearer ")
         erwartet = "application/json" if aufruf["inhalt"] is not None else None
         assert aufruf["kopf"].get("Content-Type") == erwartet
 
 
-def test_jede_sendung_durchlaeuft_den_ganzen_ablauf_und_loescht_nie(rb, fake):
-    rb.senden(BUBBLE_A, STUECKE[:1])
-    rb.senden(BUBBLE_A, STUECKE[:1])
-    assert fake.schritte() == [
-        "login",
-        *["verbindung", "join", "konversation", "nachricht"] * 2,
-    ]
+def test_folgende_sendungen_sind_nur_noch_nachrichten_und_nie_ein_loeschen(rb, fake):
+    for _ in range(3):
+        rb.senden(BUBBLE_A, STUECKE[:1])
+    assert fake.schritte() == ["login", *AUFBAU, "nachricht", "nachricht", "nachricht"]
     assert all(a["methode"] != "DELETE" for a in fake.aufrufe)
+
+
+def test_zweite_bubble_nutzt_dieselbe_verbindung(rb, fake):
+    rb.senden(BUBBLE_A, STUECKE[:1])
+    rb.senden(BUBBLE_B, STUECKE[:1])
+    rb.senden(BUBBLE_B, STUECKE[:1])
+    assert fake.schritte()[6:] == ["join", "konversation", "nachricht", "nachricht"]
+    assert fake.schritte().count("verbindung") == 1
+    assert fake.aufrufe[6]["url"].endswith(f"/connections/cnx1/rooms/{BUBBLE_B}/join")
+    assert fake.aufrufe[8]["url"].endswith("/connections/cnx1/conversations/cv2/messages")
+
+
+def test_parallele_sendungen_laufen_nacheinander_ueber_eine_verbindung(rb, fake):
+    fake.verzoegerung = 0.002
+    fehlerliste: list[Exception] = []
+
+    def senden():
+        try:
+            rb.senden(BUBBLE_A, STUECKE[:1])
+        except Exception as e:  # pragma: no cover - nur zur Diagnose
+            fehlerliste.append(e)
+
+    faeden = [threading.Thread(target=senden) for _ in range(20)]
+    for f in faeden:
+        f.start()
+    for f in faeden:
+        f.join()
+    assert fehlerliste == []
+    schritte = fake.schritte()
+    for schritt in ("login", "verbindung", "verbindungen", "join", "konversation"):
+        assert schritte.count(schritt) == 1, schritt
+    assert schritte.count("nachricht") == 20
+    assert fake.max_parallel == 1
+
+
+def test_wartezeit_auf_den_sendekanal_zaehlt_zur_frist(konfig, monkeypatch):
+    monkeypatch.setattr(rainbow, "SENDEFRIST_S", 0.5)
+    echt = EchteUhr()
+    fake = FakeRainbow(echt)
+    rb = Rainbow(konfig, transport=fake, uhr=echt, wanduhr=echt.wand)
+    belegt = threading.Event()
+
+    def haengt():
+        belegt.set()
+        time.sleep(1.0)
+        return fake._standard("nachricht")
+
+    fake.plan["nachricht"] = [haengt]
+    erster = threading.Thread(target=lambda: rb.senden(BUBBLE_A, STUECKE[:1]))
+    erster.start()
+    assert belegt.wait(5)
+    beginn = time.monotonic()
+    with pytest.raises(Zeitueberschreitung, match="Sendekanal belegt"):
+        rb.senden(BUBBLE_A, STUECKE[:1])
+    assert time.monotonic() - beginn < 0.9
+    erster.join()
 
 
 def test_frist_wird_als_timeout_weitergegeben(rb, fake, uhr):
@@ -205,6 +289,77 @@ def test_frist_wird_als_timeout_weitergegeben(rb, fake, uhr):
     assert fake.aufrufe[1]["timeout"] == SENDEFRIST_S - 4
 
 
+def test_aufbau_loggt_die_anzahl_der_verbindungen(rb, fake, caplog):
+    with caplog.at_level(logging.INFO, logger="alertbridge"):
+        rb.senden(BUBBLE_A, STUECKE[:1])
+    (eintrag,) = [r for r in caplog.records if r.getMessage() == "Verbindung aufgebaut"]
+    assert eintrag.felder == {"verbindungen": 1}
+
+
+def test_fehler_beim_zaehlen_stoert_das_senden_nicht(rb, fake, caplog):
+    fake.plan["verbindungen"] = [fehler(500)]
+    with caplog.at_level(logging.INFO, logger="alertbridge"):
+        assert rb.senden(BUBBLE_A, STUECKE[:1]) == ["msg1"]
+    (eintrag,) = [r for r in caplog.records if r.getMessage() == "Verbindung aufgebaut"]
+    assert eintrag.felder == {"verbindungen": None}
+
+
+# --- Neuaufbau der Verbindung
+
+
+@pytest.mark.parametrize("status", [404, 500, 503])
+def test_neuaufbau_bei_gestoerter_nachricht(rb, fake, status, caplog):
+    rb.senden(BUBBLE_A, STUECKE[:1])
+    fake.plan["nachricht"] = [fehler(status)]
+    with caplog.at_level(logging.WARNING, logger="alertbridge"):
+        assert rb.senden(BUBBLE_A, STUECKE[:1]) == ["msg2"]
+    assert fake.schritte()[6:] == ["nachricht", *AUFBAU, "nachricht"]
+    (warnung,) = [r for r in caplog.records if r.levelno == logging.WARNING]
+    assert warnung.felder == {
+        "schritt": "Nachricht",
+        "rainbow_status": status,
+        "rainbow_code": status * 1000 + 1,
+    }
+
+
+@pytest.mark.parametrize("schritt", ["join", "konversation", "verbindung"])
+def test_neuaufbau_beim_ersten_aufbau(rb, fake, schritt):
+    fake.plan[schritt] = [fehler(500)]
+    assert rb.senden(BUBBLE_A, STUECKE[:1]) == ["msg1"]
+    assert fake.schritte().count("verbindung") == 2
+    assert fake.schritte()[-1] == "nachricht"
+
+
+def test_neuaufbau_hoechstens_einmal_je_sendung(rb, fake):
+    rb.senden(BUBBLE_A, STUECKE[:1])
+    fake.plan["nachricht"] = [fehler(500), fehler(500)]
+    with pytest.raises(RainbowFehler) as info:
+        rb.senden(BUBBLE_A, STUECKE[:1])
+    assert (str(info.value), info.value.status, info.value.code) == (
+        "Nachricht: abgelehnt",
+        500,
+        500001,
+    )
+    assert fake.schritte()[6:] == ["nachricht", *AUFBAU, "nachricht"]
+
+
+def test_neuaufbau_setzt_mit_offenen_stuecken_fort(rb, fake):
+    fake.plan["nachricht"] = [lambda: fake._standard("nachricht"), fehler(500)]
+    assert rb.senden(BUBBLE_A, STUECKE) == ["msg1", "msg2"]
+    gesendet = [a["inhalt"]["message"]["body"] for a in fake.aufrufe if a["schritt"] == "nachricht"]
+    assert gesendet == ["eins", "(2/2) zwei", "(2/2) zwei"]
+
+
+def test_nach_neuaufbau_wird_die_neue_verbindung_gehalten(rb, fake):
+    rb.senden(BUBBLE_A, STUECKE[:1])
+    fake.plan["nachricht"] = [fehler(404)]
+    fake.plan["verbindung"] = [(201, {"data": {"id": "cnx2"}})]
+    rb.senden(BUBBLE_A, STUECKE[:1])
+    rb.senden(BUBBLE_A, STUECKE[:1])
+    assert fake.aufrufe[-1]["url"].endswith("/connections/cnx2/conversations/cv1/messages")
+    assert fake.schritte().count("verbindung") == 2
+
+
 # --- JWT: wiederverwenden, erneuern, neu anmelden
 
 
@@ -214,21 +369,33 @@ def test_gueltiger_jwt_wird_wiederverwendet(rb, fake):
     assert fake.schritte().count("login") == 1
 
 
-def test_erneuern_bei_weniger_als_fuenf_minuten(rb, fake, uhr):
+def test_erneuern_bei_weniger_als_fuenf_minuten(rb, fake):
     fake.token_laufzeit = 299
     rb.senden(BUBBLE_A, STUECKE[:1])
     fake.token_laufzeit = 3600
     rb.senden(BUBBLE_A, STUECKE[:1])
-    assert fake.schritte()[5] == "renew"
-    assert fake.schritte().count("login") == 1
-    assert fake.aufrufe[5]["kopf"]["Authorization"].startswith("Bearer ")
+    assert fake.schritte()[6:] == ["renew", "nachricht"]
+    assert fake.aufrufe[6]["kopf"]["Authorization"].startswith("Bearer ")
 
 
-def test_neu_anmelden_statt_erneuern_wenn_hoechstzahl_erreicht(rb, fake, uhr):
+def test_hoechstzahl_erreicht_jwt_bis_kurz_vor_ablauf_nutzen(rb, fake, uhr):
     fake.plan["login"] = [(200, {"token": jwt(uhr.wand() + 200, gezaehlt=5, hoechstens=5)})]
     rb.senden(BUBBLE_A, STUECKE[:1])
     rb.senden(BUBBLE_A, STUECKE[:1])
-    assert fake.schritte().count("login") == 2
+    assert fake.schritte()[6:] == ["nachricht"]
+    uhr.t += 200 - SENDEFRIST_S
+    rb.senden(BUBBLE_A, STUECKE[:1])
+    assert fake.schritte()[7:] == ["login", "nachricht"]
+    assert "renew" not in fake.schritte()
+
+
+def test_kurzlebiger_jwt_ohne_zaehler_fuehrt_nicht_zu_dauerlogins(rb, fake, uhr):
+    nutzlast = base64.urlsafe_b64encode(json.dumps({"exp": uhr.wand() + 240}).encode())
+    token = f"e30.{nutzlast.decode().rstrip('=')}.signatur"
+    fake.plan["login"] = [(200, {"token": token})]
+    for _ in range(5):
+        rb.senden(BUBBLE_A, STUECKE[:1])
+    assert fake.schritte().count("login") == 1
     assert "renew" not in fake.schritte()
 
 
@@ -236,16 +403,24 @@ def test_neu_anmelden_wenn_abgelaufen(rb, fake, uhr):
     rb.senden(BUBBLE_A, STUECKE[:1])
     uhr.t += 3601
     rb.senden(BUBBLE_A, STUECKE[:1])
-    assert fake.schritte().count("login") == 2
-    assert "renew" not in fake.schritte()
+    assert fake.schritte()[6:] == ["login", "nachricht"]
 
 
-def test_erneuern_fehlgeschlagen_dann_login(rb, fake):
+def test_erneuern_fehlgeschlagen_jwt_weiter_nutzen(rb, fake):
     fake.token_laufzeit = 100
     rb.senden(BUBBLE_A, STUECKE[:1])
-    fake.plan["renew"] = [(500, {"errorCode": 500})]
+    fake.plan["renew"] = [fehler(500)]
     rb.senden(BUBBLE_A, STUECKE[:1])
-    assert fake.schritte()[5:7] == ["renew", "login"]
+    assert fake.schritte()[6:] == ["renew", "nachricht"]
+
+
+def test_erneuern_fehlgeschlagen_kurz_vor_ablauf_login(rb, fake, uhr):
+    fake.token_laufzeit = 100
+    rb.senden(BUBBLE_A, STUECKE[:1])
+    uhr.t += 100 - SENDEFRIST_S
+    fake.plan["renew"] = [fehler(500)]
+    rb.senden(BUBBLE_A, STUECKE[:1])
+    assert fake.schritte()[6:] == ["renew", "login", "nachricht"]
 
 
 def test_jwt_ohne_lesbaren_ablauf_wird_bis_401_genutzt(rb, fake):
@@ -258,16 +433,9 @@ def test_jwt_ohne_lesbaren_ablauf_wird_bis_401_genutzt(rb, fake):
 
 def test_s2s_401_meldet_einmal_neu_an_und_wiederholt(rb, fake):
     rb.senden(BUBBLE_A, STUECKE[:1])
-    fake.plan["verbindung"] = [abgelehnt()]
+    fake.plan["nachricht"] = [abgelehnt()]
     assert rb.senden(BUBBLE_A, STUECKE[:1]) == ["msg2"]
-    assert fake.schritte()[5:] == [
-        "verbindung",
-        "login",
-        "verbindung",
-        "join",
-        "konversation",
-        "nachricht",
-    ]
+    assert fake.schritte()[6:] == ["nachricht", "login", "nachricht"]
 
 
 def test_s2s_401_mitten_im_senden_setzt_mit_offenen_stuecken_fort(rb, fake):
@@ -290,10 +458,10 @@ def test_hoechstens_ein_login_je_sendung(rb, fake):
 
 def test_zweites_401_nach_neuem_login_bricht_ab(rb, fake):
     rb.senden(BUBBLE_A, STUECKE[:1])
-    fake.plan["verbindung"] = [abgelehnt(), abgelehnt()]
+    fake.plan["nachricht"] = [abgelehnt(), abgelehnt()]
     with pytest.raises(RainbowFehler):
         rb.senden(BUBBLE_A, STUECKE[:1])
-    assert fake.schritte()[5:] == ["verbindung", "login", "verbindung"]
+    assert fake.schritte()[6:] == ["nachricht", "login", "nachricht"]
 
 
 # --- Login-Sperre
@@ -355,7 +523,7 @@ def test_erfolg_setzt_die_fehlversuche_zurueck(rb, fake, uhr):
     assert rb.senden(BUBBLE_A, STUECKE[:1]) == ["msg2"]
 
 
-@pytest.mark.parametrize("antwort", [(500, {"errorCode": 500}), RainbowFehler("nicht erreichbar")])
+@pytest.mark.parametrize("antwort", [fehler(500), RainbowFehler("nicht erreichbar")])
 def test_server_und_netzfehler_beim_login_zaehlen_nicht(rb, fake, antwort):
     fake.plan["login"] = [antwort] * 3
     for _ in range(3):
@@ -371,7 +539,7 @@ def test_login_fehler_loggt_keine_geheimnisse(rb, fake, caplog):
     rb.senden(BUBBLE_A, STUECKE[:1])
     text = " ".join(f"{r.getMessage()} {getattr(r, 'felder', {})}" for r in caplog.records)
     assert "Login abgelehnt" in text
-    for geheim in (PASSWORT, APP_SECRET, "bot@beispiel.invalid", BUBBLE_A, "eins"):
+    for geheim in (PASSWORT, APP_SECRET, "bot@beispiel.invalid", BUBBLE_A, "eins", "cnx1"):
         assert geheim not in text
 
 
@@ -391,14 +559,11 @@ def test_ratenlimit_beim_login(rb, fake):
 
 
 def test_teilweise_gesendet(rb, fake):
-    fake.plan["nachricht"] = [
-        lambda: fake._standard("nachricht"),
-        (500, {"errorDetailsCode": 500001}),
-    ]
+    fake.plan["nachricht"] = [lambda: fake._standard("nachricht"), fehler(400)]
     with pytest.raises(RainbowFehler) as info:
         rb.senden(BUBBLE_A, STUECKE)
     assert info.value.gesendet == ["msg1"]
-    assert (info.value.status, info.value.code) == (500, 500001)
+    assert (info.value.status, info.value.code) == (400, 400001)
 
 
 @pytest.mark.parametrize("schritt", ["verbindung", "konversation", "nachricht"])
@@ -413,6 +578,7 @@ def test_join_abgelehnt(rb, fake):
     with pytest.raises(RainbowFehler) as info:
         rb.senden(BUBBLE_A, STUECKE[:1])
     assert (str(info.value), info.value.status) == ("join: abgelehnt", 403)
+    assert fake.schritte().count("verbindung") == 1
 
 
 def test_sendefrist(rb, fake, uhr):
@@ -433,23 +599,11 @@ def test_zeitueberschreitung_im_transport(rb, fake):
         rb.senden(BUBBLE_A, STUECKE[:1])
 
 
-def test_parallele_sendungen_melden_nur_einmal_an(rb, fake):
-    fehler: list[Exception] = []
-
-    def senden():
-        try:
-            rb.senden(BUBBLE_A, STUECKE[:1])
-        except Exception as e:  # pragma: no cover - nur zur Diagnose
-            fehler.append(e)
-
-    faeden = [threading.Thread(target=senden) for _ in range(8)]
-    for f in faeden:
-        f.start()
-    for f in faeden:
-        f.join()
-    assert fehler == []
-    assert fake.schritte().count("login") == 1
-    assert fake.schritte().count("nachricht") == 8
+def test_nach_einem_fehler_ist_der_sendekanal_wieder_frei(rb, fake):
+    fake.plan["join"] = [(403, {"errorDetailsCode": 403000})]
+    with pytest.raises(RainbowFehler):
+        rb.senden(BUBBLE_A, STUECKE[:1])
+    assert rb.senden(BUBBLE_A, STUECKE[:1]) == ["msg1"]
 
 
 # --- Echter Transport gegen einen lokalen Server (nur Loopback)

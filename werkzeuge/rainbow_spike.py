@@ -17,6 +17,7 @@ nicht veröffentlicht. Abweichungen davon prüft der Spike nur, wo der Auftrag e
 Aufruf aus dem Projektverzeichnis:
 
     python werkzeuge/rainbow_spike.py --bubbles     # Bubble-IDs ermitteln (nur Konsole)
+    python werkzeuge/rainbow_spike.py --verbindungen  # S2S-Verbindungen zählen (nur Konsole)
     python werkzeuge/rainbow_spike.py               # Fragen 1–7 und 9–11, mit Pausen
     python werkzeuge/rainbow_spike.py --fragen 8    # Lebensdauer, dauert gut 60 min
 
@@ -27,7 +28,8 @@ Umgebungsvariablen:
     RAINBOW_APP_SECRET
     RAINBOW_LOGIN        technischer Nutzer
     RAINBOW_PASSWORD
-    SPIKE_BUBBLE_ID      geschlossene Test-Bubble, Nutzer ist Mitglied (entfällt bei --bubbles)
+    SPIKE_BUBBLE_ID      geschlossene Test-Bubble, Nutzer ist Mitglied
+                         (entfällt bei --bubbles und --verbindungen)
     RAINBOW_API_KEY      optional; ohne erzeugt der Spike einen Key mit 24 h Ablauf
     SPIKE_BUBBLE_FREMD   optional; geschlossene Bubble ohne Mitgliedschaft (Frage 11)
 
@@ -982,6 +984,34 @@ class Spike:
             print(f"  {raum.get('id')}  {raum.get('name')}")
         return 0
 
+    def verbindungen_auflisten(self) -> int:
+        """Listet die S2S-Verbindungen des Nutzers (nur Konsole, kein Protokoll, löscht nichts).
+
+        IDs erscheinen als Alias; fremde Callback-URLs werden nicht ausgegeben.
+        """
+        try:
+            self.anmelden()
+        except Abbruch as e:
+            print(f"Abbruch: {e}", file=sys.stderr)
+            return 1
+        a = self.verbindungen()
+        liste = a.daten.get("data") if isinstance(a.daten, dict) else None
+        if not a.ok or not isinstance(liste, list):
+            print(json.dumps(self.p.bereinigen(a.daten), ensure_ascii=False, indent=2))
+            return 1
+        eigene = [v for v in liste if v.get("callback_url") == PLATZHALTER_CALLBACK]
+        print(
+            f"\nS2S-Verbindungen des Nutzers: {len(liste)}, davon {len(eigene)} mit der "
+            f"Platzhalter-callback_url der Bridge ({PLATZHALTER_CALLBACK})"
+        )
+        for nr, v in enumerate(liste, 1):
+            herkunft = "Bridge" if v in eigene else "andere callback_url"
+            print(
+                f"  {nr}. {self.p.alias(str(v.get('id', '')), 'cnx')}  "
+                f"resource {v.get('resource', '–')}  ({herkunft})"
+            )
+        return 0
+
 
 def fragen_lesen(text: str) -> set[int]:
     """„1-7,9-11“ → {1, …, 7, 9, 10, 11}."""
@@ -1042,8 +1072,14 @@ def main() -> int:
     parser.add_argument(
         "--bubbles", action="store_true", help="nur die Bubbles des Nutzers mit ID auflisten"
     )
+    parser.add_argument(
+        "--verbindungen",
+        action="store_true",
+        help="nur die S2S-Verbindungen des Nutzers auflisten (löscht nichts)",
+    )
     args = parser.parse_args()
-    pflicht = PFLICHT if args.bubbles else (*PFLICHT, "SPIKE_BUBBLE_ID")
+    nur_auflisten = args.bubbles or args.verbindungen
+    pflicht = PFLICHT if nur_auflisten else (*PFLICHT, "SPIKE_BUBBLE_ID")
     if fehlend := [n for n in pflicht if not os.environ.get(n)]:
         print(f"Fehlende Umgebungsvariablen: {', '.join(fehlend)}", file=sys.stderr)
         return 2
@@ -1056,6 +1092,8 @@ def main() -> int:
         )
         return 2
     spike = Spike(dict(os.environ), args.fragen)
+    if args.verbindungen:
+        return spike.verbindungen_auflisten()
     return spike.bubbles() if args.bubbles else spike.ausfuehren()
 
 

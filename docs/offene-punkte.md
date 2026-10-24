@@ -23,9 +23,10 @@ statt sie ungefragt zu bauen.
 
 ## Vorschläge, nicht gebaut
 
-5. **Verbindung verloren.** Beendet Rainbow die Verbindung serverseitig, antwortet die
-   Bridge mit `502` und wiederholt nicht. Ob eine einmalige Wiederholung mit neuer
-   Verbindung nötig ist, zeigt erst der Betrieb.
+5. **Neuaufbau beobachten.** Bei `404` oder `5xx` baut die Bridge die Verbindung einmal
+   neu auf und sendet die offenen Stücke erneut.
+   - Hat Rainbow eine Nachricht trotz `5xx` angenommen, erscheint sie doppelt.
+   - Ob ein Neuaufbau im Betrieb genügt, zeigt das Log (`Verbindung gestört …`).
 6. **Parallele Anfragen begrenzen.** Der Server startet je Anfrage einen Thread. Die
    Bridge ist nur clusterintern erreichbar (NetworkPolicy); bei Bedarf eine Obergrenze
    ergänzen.
