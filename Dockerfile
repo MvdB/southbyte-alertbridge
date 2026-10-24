@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: MIT
 # Einstufig, es wird nichts installiert: Die Bridge braucht zur Laufzeit nur die Standardbibliothek.
 #
 # Bauen (Werte für die Build-Argumente siehe docs/betrieb.md):
@@ -20,7 +20,7 @@ LABEL org.opencontainers.image.title="southbyte-alertbridge" \
       org.opencontainers.image.version="${VERSION}" \
       org.opencontainers.image.revision="${GIT_COMMIT}" \
       org.opencontainers.image.source="https://github.com/MvdB/southbyte-alertbridge" \
-      org.opencontainers.image.licenses="Apache-2.0"
+      org.opencontainers.image.licenses="MIT"
 
 ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: MIT
 # Nur clusterintern erreichbar: kein Ingress, kein NodePort, kein LoadBalancer.
 apiVersion: v1
 kind: Service

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: MIT
 """Gemeinsame Testdaten (frei erfunden, keine echten Werte)."""
 
 import base64

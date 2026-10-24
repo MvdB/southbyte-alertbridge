@@ -163,6 +163,16 @@ kubectl create secret generic southbyte-alertbridge --from-env-file=.env -n <nam
 - `deploy/k8s/secret.example.yaml` und `deploy/k8s/configmap.example.yaml` zeigen nur den
   Aufbau.
 
+**Konfiguration ändern:** Die Bridge liest ihre Umgebung nur beim Start des Containers.
+- Docker übernimmt `--env-file` beim Erstellen des Containers. `docker restart` und
+  `docker stop`/`docker start` behalten die alten Werte (geprüft). Nach einer Änderung den
+  Container entfernen und mit demselben `docker run` neu erstellen.
+- In Kubernetes entsteht die Umgebung aus Secret und ConfigMap beim Start des Containers.
+  Für ConfigMaps sagt die Kubernetes-Doku ausdrücklich, dass sie als Umgebungsvariablen
+  nicht nachgeführt werden und einen Neustart des Pods brauchen. Nach einer Änderung an
+  Secret oder ConfigMap deshalb:
+  `kubectl rollout restart deployment/southbyte-alertbridge -n <namespace>`.
+
 Beim Start ruft die Bridge Rainbow nicht auf; der erste Login folgt mit der ersten Sendung.
 `/healthz` prüft nur, ob der Prozess antwortet. Bei `SIGTERM` nimmt die Bridge keine neuen
 Anfragen mehr an, lässt laufende Sendungen bis zu 10 s fertig laufen und endet mit Exit-Code
@@ -196,12 +206,13 @@ Antworten der Bridge:
 | alles gesendet | `200` mit Body `ok` |
 | ungültige Eingabe | `4xx` |
 | Rainbow-Fehler | `502` |
-| Login-Sperre oder Ratenlimit | `503` |
+| Login-Sperre, Ratenlimit oder mehr als 32 Webhooks gleichzeitig | `503` |
 | Zeitüberschreitung | `504` |
 
 Die Bridge speichert keine Alerts zwischen. Treffen mehrere Webhooks gleichzeitig ein,
 sendet sie sie nacheinander über eine Anmeldung und eine Rainbow-Verbindung. Jeder Webhook
-wartet dabei höchstens 15 s, sonst `504`. Wiederholt wird nur einmal nach einem Neuaufbau
+wartet dabei höchstens 15 s, sonst `504`. Mehr als 32 gleichzeitige Webhooks weist die
+Bridge sofort mit `503` ab; `/healthz` bleibt davon unberührt. Wiederholt wird nur einmal nach einem Neuaufbau
 der Verbindung (siehe `docs/rainbow-s2s.md`).
 
 **Ein Prozess je Rainbow-Nutzer.** Jede laufende Instanz der Bridge hält eine eigene
@@ -272,7 +283,7 @@ Zusatzfelder.
 | `Verbindung aufgebaut` | Rainbow-Verbindung steht; `verbindungen` = Anzahl der S2S-Verbindungen des Nutzers (erwartet 1) |
 | `Verbindung gestört, baue sie neu auf` | `schritt`, `rainbow_status`, `rainbow_code` des Fehlers vor dem Neuaufbau |
 | `Webhook` | eine Sendung: `route` (Position in `BRIDGE_ROUTES`), `dringlichkeit`, `zeichen`, `stuecke`, `nachrichten`, `status`, `dauer_ms`; bei Fehlern `fehler`, `gesendet` (z. B. `1/3`), `rainbow_status`, `rainbow_code` |
-| `abgewiesen` | unbekanntes Token oder unbekannter Pfad (`404`) |
+| `abgewiesen` | unbekanntes Token oder unbekannter Pfad (`404`); mit `grund: ausgelastet` und `route` mehr als 32 Webhooks gleichzeitig (`503`) |
 | `Login abgelehnt` | `rainbow_code`, `fehlversuche`, `sperre_s` |
 | `Konfiguration ungültig` | Liste der Fehler beim Start |
 | `Signal empfangen`, `beendet` | geordnetes Ende |
@@ -289,6 +300,8 @@ Zusatzfelder.
 | `502`, `join: abgelehnt` o. ä. | vermutlich falsche Bubble-ID oder fehlende Mitgliedschaft; das genaue Fehlerbild ist noch offen (`docs/offene-punkte.md`) | Bubble-ID mit `--bubbles` prüfen, Mitgliedschaft prüfen |
 | `502`, `Rainbow nicht erreichbar` | DNS, Egress, Proxy oder TLS (CA-Bundle) | Abschnitt 6 |
 | `503`, `Ratenlimit` | Rainbow antwortet `429` | Menge der Alerts im Absender senken |
+| `503`, `abgewiesen` mit `grund: ausgelastet` | mehr als 32 Webhooks gleichzeitig in Arbeit | Menge der Alerts im Absender senken oder bündeln |
+| geänderte Werte wirken nicht | Container nur neu gestartet bzw. Pod nicht neu gestartet | Abschnitt 4, „Konfiguration ändern“ |
 | `504` | Sendung dauerte über 15 s, Wartezeit auf den Sendekanal eingerechnet | Netzweg und Proxy prüfen; bei sehr vielen gleichzeitigen Alerts die Menge im Absender senken |
 | Log nennt `gesendet: 1/3` | späteres Stück auch nach Neuaufbau gescheitert, frühere sind in der Bubble | Ursache wie oben |
 | `Verbindung aufgebaut` mit `verbindungen` über 1 | weitere S2S-Verbindungen des Nutzers, z. B. eine zweite Instanz der Bridge | nur eine Instanz je Nutzer betreiben; Bestand mit `python werkzeuge/rainbow_spike.py --verbindungen` ansehen |
@@ -303,7 +316,8 @@ Schwachstellen nachgezogen werden müssten.
 `http.server` ist laut Python-Doku nicht für den Produktivbetrieb empfohlen. Die Bridge
 gleicht das so aus:
 - **Eingang:** Socket-Timeout 10 s; Body höchstens 64 KiB (sonst `413`); nur `GET /healthz`
-  und `POST /hooks/<token>`; nur `application/json`.
+  und `POST /hooks/<token>`; nur `application/json`; höchstens 32 Webhooks gleichzeitig
+  (sonst `503`).
 - **Antworten:** keine Datei-Ausgabe; Antworten enthalten nie Teile der Anfrage; ungelesene
   Bodies werden vor dem Schließen verworfen, damit Absender den Statuscode sehen.
 - **Log:** kein Zugriffslog mit Token im Pfad.

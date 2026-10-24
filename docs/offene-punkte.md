@@ -30,13 +30,14 @@ statt sie ungefragt zu bauen.
 
 ## Vorschläge, nicht gebaut
 
-7. **Parallele Anfragen begrenzen.** Der Server startet je Anfrage einen Thread; gesendet
-   wird ohnehin nacheinander. Bei Bedarf eine Obergrenze für wartende Anfragen ergänzen.
-8. **Gepinnte Actions aktuell halten.** Die Commit-SHAs in `.github/workflows/ci.yml`
+7. **Gepinnte Actions aktuell halten.** Die Commit-SHAs in `.github/workflows/ci.yml`
    veralten. Vorschlag: Dependabot für `github-actions`, Updates frühestens 14 Tage nach
    dem Release übernehmen.
+8. **Image-Signatur** mit cosign. Die schlüssellose Signatur trägt jede Signatur in das
+   öffentliche Transparenzlog von Sigstore ein, samt Repo-Name und Commit; deshalb erst
+   sinnvoll, wenn das Repo öffentlich ist.
 
 ## Bewusst nicht enthalten
 
-9. **Image-Signatur** mit cosign.
-10. **Übergabe der SBOM** an Dependency-Track.
+9. **Übergabe der SBOM** an Dependency-Track aus der CI. Die SBOM-Dateien hängen an jedem
+   Release; wer sie in Dependency-Track braucht, lädt sie von dort hoch.

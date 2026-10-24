@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: MIT
 """Konfiguration aus Umgebungsvariablen: einmal beim Start lesen und vollständig prüfen.
 
 Fehler werden gesammelt und gemeinsam gemeldet, immer nur mit dem Variablennamen, nie mit

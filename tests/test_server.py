@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: MIT
 """Handler gegen einen gefälschten Rainbow-Client; der Server lauscht nur auf 127.0.0.1."""
 
 import http.client
@@ -10,7 +10,7 @@ import threading
 import pytest
 from testdaten import BUBBLE_A, BUBBLE_B, ENV, TOKEN_A, TOKEN_B
 
-from alertbridge import __version__, config
+from alertbridge import __version__, config, server
 from alertbridge.rainbow import (
     LoginGesperrt,
     RainbowFehler,
@@ -276,6 +276,60 @@ def test_fehlerantworten_spiegeln_nichts_aus_der_anfrage(bridge, anfrage_roh):
     assert antwort
     assert b"MARKE4711" not in antwort
     assert b"Python" not in antwort
+
+
+class WartenderSender(FakeSender):
+    """Hält jede Sendung an, bis der Test sie freigibt."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.angekommen = threading.Semaphore(0)
+        self.freigabe = threading.Event()
+
+    def senden(
+        self, bubble: str, stuecke: list[tuple[str, str]], dringlichkeit: str = "standard"
+    ) -> list[str]:
+        self.angekommen.release()
+        self.freigabe.wait(5)
+        return super().senden(bubble, stuecke, dringlichkeit)
+
+
+@pytest.fixture
+def wartend(konfig, monkeypatch):
+    monkeypatch.setattr(server, "MAX_GLEICHZEITIG", 2)
+    sender = WartenderSender()
+    bridge = BridgeServer(("127.0.0.1", 0), konfig, sender)
+    threading.Thread(target=bridge.serve_forever, args=(0.05,), daemon=True).start()
+    yield bridge, sender
+    sender.freigabe.set()
+    bridge.shutdown()
+    bridge.server_close()
+
+
+def test_ueber_der_obergrenze_sofort_503(wartend, protokoll):
+    bridge, sender = wartend
+    status: list[int] = []
+    laufend = [
+        threading.Thread(target=lambda: status.append(hook(bridge, {"text": "x"})[0]))
+        for _ in range(2)
+    ]
+    for t in laufend:
+        t.start()
+    for _ in laufend:
+        assert sender.angekommen.acquire(timeout=5)
+
+    assert hook(bridge, {"text": "x"}) == (503, "Service Unavailable")
+    assert anfrage(bridge, "GET", "/healthz")[0] == 200
+    assert hook(bridge, {"text": "x"}, token="tokenA_falschfalschfalschfalsch")[0] == 404
+
+    sender.freigabe.set()
+    for t in laufend:
+        t.join(5)
+    assert status == [200, 200]
+    assert hook(bridge, {"text": "x"})[0] == 200
+    assert len(sender.aufrufe) == 3
+    abgewiesen = [r.felder for r in protokoll.records if r.getMessage() == "abgewiesen"]
+    assert {"route": 1, "status": 503, "grund": "ausgelastet"} in abgewiesen
 
 
 # --- Rainbow-Fehler

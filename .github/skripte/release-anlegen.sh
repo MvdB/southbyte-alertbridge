@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: MIT
 # Legt das GitHub-Release zum Tag an. Inhalt: Änderungen (Nachricht des annotierten Tags),
 # Beleg (Tests, Digest, Nachweis je Plattform, Scan), Pull-Befehl mit Digest.
 # Assets: alle SBOM-Dateien aus dem Verzeichnis (Argument 1), je Plattform CycloneDX und SPDX.

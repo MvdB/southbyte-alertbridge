@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: MIT
 """Slack-Nutzlast → Text, Slack-mrkdwn → Markdown und Klartext, Aufteilen in Stücke.
 
 Umgesetzt wird nur, was der Auftrag nennt: ``*fett*`` → ``**fett**`` (außerhalb von

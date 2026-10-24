@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: MIT
 # Prüft ein Image: Laufzeit-Nutzer 10001:10001, /healthz zeigt genau v<version>+<commit>,
 # nur TCP 8080 lauscht, SIGTERM beendet mit Exit-Code 0. Läuft gehärtet wie im Deployment,
 # mit frei erfundener Konfiguration; Rainbow wird dabei nicht aufgerufen.

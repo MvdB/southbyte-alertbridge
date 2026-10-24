@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: MIT
 """Textprüfungen für Dockerfile und Kubernetes-Manifeste (Abnahme: nur ausgehend, gehärtet)."""
 
 import re

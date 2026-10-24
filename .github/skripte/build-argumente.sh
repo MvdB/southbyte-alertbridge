@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: MIT
 # Liest die Build-Argumente aus ihrer jeweils einzigen Quelle und schreibt sie nach
 # $GITHUB_OUTPUT: Python-Version aus .python-version, Version aus src/alertbridge/__init__.py,
 # Commit (7 Zeichen) aus $GITHUB_SHA. Mit Tag als Argument wird zusätzlich geprüft, dass er

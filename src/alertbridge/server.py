@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: MIT
 """HTTP-Eingang: ``POST /hooks/<token>`` und ``GET /healthz``, sonst nichts.
 
 ``http.server`` ist laut Python-Doku nicht für den Produktivbetrieb gedacht. Ausgleich:
@@ -29,6 +29,10 @@ MAX_BODY = 64 * 1024
 # Bis zu dieser Größe wird ein ungelesener Body vor der Antwort verworfen (siehe unten).
 MAX_VERWERFEN = 1024 * 1024
 SOCKET_TIMEOUT_S = 10
+# Höchstens so viele Webhooks gleichzeitig. Gesendet wird ohnehin nacheinander über einen
+# Kanal; weitere Anfragen warteten meist nur bis zur Sendefrist und banden so lange je einen
+# Thread. Darüber antwortet die Bridge sofort mit 503.
+MAX_GLEICHZEITIG = 32
 HOOK_PRAEFIX = "/hooks/"
 _TOKEN = re.compile(r"[A-Za-z0-9_-]+")
 
@@ -60,11 +64,17 @@ class BridgeServer(ThreadingHTTPServer):
         return treffer
 
     @contextmanager
-    def sendung(self) -> Iterator[None]:
+    def sendung(self) -> Iterator[bool]:
+        """Belegt einen von ``MAX_GLEICHZEITIG`` Plätzen; ``False``, wenn alle belegt sind."""
         with self._aktiv_cv:
-            self._aktiv += 1
+            frei = self._aktiv < MAX_GLEICHZEITIG
+            if frei:
+                self._aktiv += 1
+        if not frei:
+            yield False
+            return
         try:
-            yield
+            yield True
         finally:
             with self._aktiv_cv:
                 self._aktiv -= 1
@@ -123,7 +133,12 @@ class Handler(BaseHTTPRequestHandler):
             log.info("abgewiesen", extra={"felder": {"status": 404}})
             self._antwort(HTTPStatus.NOT_FOUND)
             return
-        with self.server.sendung():
+        with self.server.sendung() as frei:
+            if not frei:
+                abweisung = {"route": route.nummer, "status": 503, "grund": "ausgelastet"}
+                log.warning("abgewiesen", extra={"felder": abweisung})
+                self._antwort(HTTPStatus.SERVICE_UNAVAILABLE)
+                return
             felder: dict[str, object] = {
                 "route": route.nummer,
                 "dringlichkeit": route.dringlichkeit,

@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: MIT
 """Start als Prozess (``python -m alertbridge``): Konfigurationsfehler, Health-Check, SIGTERM."""
 
 import http.client

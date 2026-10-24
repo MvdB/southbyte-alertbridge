@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: MIT
 """southbyte-alertbridge: Slack-kompatible Incoming Webhooks in eine Rainbow-Bubble."""
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
