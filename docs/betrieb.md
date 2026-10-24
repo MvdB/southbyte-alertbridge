@@ -40,7 +40,7 @@ gesammelt, nur mit Variablennamen, und endet mit Exit-Code 2.
 | `RAINBOW_HOST` | ja | `openrainbow.com` (Betrieb) oder `sandbox.openrainbow.com` |
 | `RAINBOW_APP_ID`, `RAINBOW_APP_SECRET` | ja | Anwendung aus dem Rainbow-Hub |
 | `RAINBOW_LOGIN`, `RAINBOW_PASSWORD` | ja | technischer Nutzer |
-| `BRIDGE_ROUTES` | ja | `token1=bubbleId1,token2=bubbleId2`; Token mindestens 20 Zeichen aus `A–Z a–z 0–9 _ -` |
+| `BRIDGE_ROUTES` | ja | `token1=bubbleId1,token2=bubbleId2:important`; Token mindestens 20 Zeichen aus `A–Z a–z 0–9 _ -`; Dringlichkeit je Route optional (siehe unten) |
 | `BRIDGE_PORT` | nein | Standard `8080`; muss zu `containerPort` im Deployment passen (dort 8080) |
 | `BRIDGE_MAX_CHARS` | nein | Standard `1000`, höchstens `4000`; Werte über 1000 nur nach Absprache mit ALE |
 | `BRIDGE_LANG` | nein | Standard `de` |
@@ -48,6 +48,21 @@ gesammelt, nur mit Variablennamen, und endet mit Exit-Code 2.
 | `GIT_COMMIT` | nein | setzt der Image-Bau; erscheint als `v<version>+<commit>` |
 | `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | nein | Proxy für die Verbindung zu Rainbow, siehe Abschnitt 6 |
 | `SSL_CERT_FILE` | nein | eigenes CA-Bundle, z. B. bei TLS-Inspektion |
+
+**Dringlichkeit je Route:** Hinter der Bubble-ID steht optional `:<stufe>`. Alle Nachrichten
+dieser Route erscheinen in Rainbow mit dieser Dringlichkeit; die Namen folgen der englischen
+Rainbow-Oberfläche.
+
+| Wert | Rainbow-Oberfläche (englisch / deutsch) | Hinweis |
+|---|---|---|
+| `standard` (oder ohne Angabe) | Standard / Standard | normale Nachricht |
+| `information` | Information / Information | |
+| `important` | Important / Wichtig | |
+| `emergency` | Emergency / Notfall | erfordert nach aktuellem Stand eine gesonderte Rainbow-Lizenz; ohne sie erscheint die Nachricht als normale |
+
+Dieselbe Bubble kann über mehrere Tokens mit verschiedenen Stufen erreicht werden, z. B.
+`token-a=<bubbleId>,token-b=<bubbleId>:important`. Der Absender wählt die Stufe dann über
+die Webhook-URL.
 
 **Format der `.env`:** `NAME=wert`, ohne Anführungszeichen, ohne `export`, Kommentare nur
 als eigene Zeile.
@@ -163,7 +178,8 @@ Cluster-Domain ist meist `cluster.local`, kann aber abweichen. Aus einem Pod her
 über die DNS-Suchliste meist auch `southbyte-alertbridge.<namespace>.svc`.
 
 Für mehrere Bubbles oder Meldungsarten bekommt jede ihr eigenes Token. Kann der Absender je
-Meldungsart eine eigene Webhook-URL eintragen, landen die Arten so in verschiedenen Bubbles.
+Meldungsart eine eigene Webhook-URL eintragen, landen die Arten so in verschiedenen Bubbles
+oder mit verschiedener Dringlichkeit in derselben Bubble.
 
 Der Absender-Pod **und** sein Namespace brauchen das Label
 `southbyte-alertbridge/absender: "true"`, sonst blockt die NetworkPolicy:
@@ -255,7 +271,7 @@ Zusatzfelder.
 | `angemeldet`, `JWT erneuert` | Login bzw. Erneuern erfolgreich, `gueltig_min` |
 | `Verbindung aufgebaut` | Rainbow-Verbindung steht; `verbindungen` = Anzahl der S2S-Verbindungen des Nutzers (erwartet 1) |
 | `Verbindung gestört, baue sie neu auf` | `schritt`, `rainbow_status`, `rainbow_code` des Fehlers vor dem Neuaufbau |
-| `Webhook` | eine Sendung: `route` (Position in `BRIDGE_ROUTES`), `zeichen`, `stuecke`, `nachrichten`, `status`, `dauer_ms`; bei Fehlern `fehler`, `gesendet` (z. B. `1/3`), `rainbow_status`, `rainbow_code` |
+| `Webhook` | eine Sendung: `route` (Position in `BRIDGE_ROUTES`), `dringlichkeit`, `zeichen`, `stuecke`, `nachrichten`, `status`, `dauer_ms`; bei Fehlern `fehler`, `gesendet` (z. B. `1/3`), `rainbow_status`, `rainbow_code` |
 | `abgewiesen` | unbekanntes Token oder unbekannter Pfad (`404`) |
 | `Login abgelehnt` | `rainbow_code`, `fehlversuche`, `sperre_s` |
 | `Konfiguration ungültig` | Liste der Fehler beim Start |

@@ -1,6 +1,6 @@
 # Offene Punkte
 
-Was v0.1.0 bewusst nicht enthält oder noch geprüft werden muss. Vorschläge stehen hier,
+Was die Bridge bewusst nicht enthält oder noch geprüft werden muss. Vorschläge stehen hier,
 statt sie ungefragt zu bauen.
 
 ## Noch zu prüfen
@@ -24,21 +24,19 @@ statt sie ungefragt zu bauen.
    neu auf und sendet die offenen Stücke erneut.
    - Hat Rainbow eine Nachricht trotz `5xx` angenommen, erscheint sie doppelt.
    - Ob ein Neuaufbau im Betrieb genügt, zeigt das Log (`Verbindung gestört …`).
+6. **Dringlichkeit `emergency` (Notfall).** Sie erfordert nach aktuellem Stand eine
+   gesonderte Rainbow-Lizenz. Mit einer solchen Lizenz prüfen, ob die Nachricht als Notfall
+   erscheint.
 
 ## Vorschläge, nicht gebaut
 
-6. **Dringlichkeit der Nachrichten** (geplant für 0.2.0). Die Rainbow-Clients zeigen
-   Nachrichten in verschiedenen Dringlichkeiten an. Das Node-SDK setzt sie laut seiner Doku
-   als `urgency`: `std` (standard), `low` (information), `middle` (important), `high`
-   (urgent). Ob das S2S-API das Feld beim Senden annimmt, ist nicht dokumentiert und wird
-   zuerst in der Sandbox geprüft. Danach je Route konfigurierbar.
 7. **Parallele Anfragen begrenzen.** Der Server startet je Anfrage einen Thread; gesendet
    wird ohnehin nacheinander. Bei Bedarf eine Obergrenze für wartende Anfragen ergänzen.
 8. **Gepinnte Actions aktuell halten.** Die Commit-SHAs in `.github/workflows/ci.yml`
    veralten. Vorschlag: Dependabot für `github-actions`, Updates frühestens 14 Tage nach
    dem Release übernehmen.
 
-## Bewusst nicht in v0.1.0
+## Bewusst nicht enthalten
 
 9. **Image-Signatur** mit cosign.
 10. **Übergabe der SBOM** an Dependency-Track.

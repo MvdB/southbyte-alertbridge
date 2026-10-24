@@ -216,6 +216,29 @@ def test_erste_sendung_baut_auf_und_sendet(rb, fake):
         assert aufruf["kopf"].get("Content-Type") == erwartet
 
 
+@pytest.mark.parametrize(
+    ("dringlichkeit", "urgency"),
+    [("information", "low"), ("important", "middle"), ("emergency", "high")],
+)
+def test_dringlichkeit_setzt_urgency_in_jedem_stueck(rb, fake, dringlichkeit, urgency):
+    rb.senden(BUBBLE_A, STUECKE, dringlichkeit)
+    nachrichten = [a["inhalt"]["message"] for a in fake.aufrufe if a["schritt"] == "nachricht"]
+    assert [n["urgency"] for n in nachrichten] == [urgency, urgency]
+
+
+def test_standard_sendet_kein_urgency_feld(rb, fake):
+    rb.senden(BUBBLE_A, STUECKE[:1], "standard")
+    rb.senden(BUBBLE_A, STUECKE[:1])
+    nachrichten = [a["inhalt"]["message"] for a in fake.aufrufe if a["schritt"] == "nachricht"]
+    assert all("urgency" not in n for n in nachrichten)
+
+
+def test_dringlichkeiten_passen_zur_konfiguration():
+    from alertbridge.config import DRINGLICHKEITEN
+
+    assert tuple(rainbow.URGENCY) == DRINGLICHKEITEN
+
+
 def test_folgende_sendungen_sind_nur_noch_nachrichten_und_nie_ein_loeschen(rb, fake):
     for _ in range(3):
         rb.senden(BUBBLE_A, STUECKE[:1])

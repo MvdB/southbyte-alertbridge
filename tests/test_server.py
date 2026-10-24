@@ -8,9 +8,9 @@ import socket
 import threading
 
 import pytest
-from testdaten import BUBBLE_A, BUBBLE_B, TOKEN_A, TOKEN_B
+from testdaten import BUBBLE_A, BUBBLE_B, ENV, TOKEN_A, TOKEN_B
 
-from alertbridge import __version__
+from alertbridge import __version__, config
 from alertbridge.rainbow import (
     LoginGesperrt,
     RainbowFehler,
@@ -25,10 +25,14 @@ JSON = {"Content-Type": "application/json"}
 class FakeSender:
     def __init__(self) -> None:
         self.aufrufe: list[tuple[str, list[tuple[str, str]]]] = []
+        self.dringlichkeiten: list[str] = []
         self.fehler: Exception | None = None
 
-    def senden(self, bubble: str, stuecke: list[tuple[str, str]]) -> list[str]:
+    def senden(
+        self, bubble: str, stuecke: list[tuple[str, str]], dringlichkeit: str = "standard"
+    ) -> list[str]:
         self.aufrufe.append((bubble, stuecke))
+        self.dringlichkeiten.append(dringlichkeit)
         if self.fehler:
             raise self.fehler
         return [f"msg{nr}" for nr in range(1, len(stuecke) + 1)]
@@ -104,6 +108,7 @@ def test_text_wird_umgesetzt_und_gesendet(bridge, sender, protokoll):
     (felder,) = webhook_felder(protokoll)
     assert felder == {
         "route": 1,
+        "dringlichkeit": "standard",
         "zeichen": 11,
         "stuecke": 1,
         "nachrichten": ["msg1"],
@@ -115,6 +120,28 @@ def test_text_wird_umgesetzt_und_gesendet(bridge, sender, protokoll):
 def test_zweites_token_geht_in_die_zweite_bubble(bridge, sender):
     assert hook(bridge, {"text": "x"}, token=TOKEN_B)[0] == 200
     assert sender.aufrufe[0][0] == BUBBLE_B
+    assert sender.dringlichkeiten == ["standard"]
+
+
+@pytest.fixture
+def bridge_important(sender):
+    """Zwei Routen in dieselbe Bubble: Token A normal, Token B als „important“."""
+    routen = f"{TOKEN_A}={BUBBLE_A},{TOKEN_B}={BUBBLE_A}:important"
+    server = BridgeServer(("127.0.0.1", 0), config.laden({**ENV, "BRIDGE_ROUTES": routen}), sender)
+    threading.Thread(target=server.serve_forever, args=(0.05,), daemon=True).start()
+    yield server
+    server.shutdown()
+    server.server_close()
+
+
+def test_dringlichkeit_der_route_wird_weitergegeben_und_geloggt(
+    bridge_important, sender, protokoll
+):
+    assert hook(bridge_important, {"text": "normal"}, token=TOKEN_A)[0] == 200
+    assert hook(bridge_important, {"text": "eilt"}, token=TOKEN_B)[0] == 200
+    assert sender.dringlichkeiten == ["standard", "important"]
+    assert [a[0] for a in sender.aufrufe] == [BUBBLE_A, BUBBLE_A]
+    assert [f["dringlichkeit"] for f in webhook_felder(protokoll)] == ["standard", "important"]
 
 
 def test_nur_anhaenge(bridge, sender):

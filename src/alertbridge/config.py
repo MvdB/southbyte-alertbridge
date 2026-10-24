@@ -17,6 +17,10 @@ from alertbridge import __version__
 MAX_ZEICHEN_GRENZEN = (100, 4000)
 TOKEN_MIN_LAENGE = 20
 LOG_STUFEN = ("DEBUG", "INFO", "WARNING", "ERROR")
+# Dringlichkeit je Route, benannt wie in der englischen Rainbow-Oberfläche (deutsch: Standard,
+# Information, Wichtig, Notfall); die Umsetzung steht in rainbow.py. „emergency“ erfordert
+# nach aktuellem Stand eine gesonderte Rainbow-Lizenz.
+DRINGLICHKEITEN = ("standard", "information", "important", "emergency")
 
 _HOST = re.compile(r"[A-Za-z0-9.-]+(:[0-9]{1,5})?")
 _OHNE_DOPPELPUNKT = re.compile(r"[^\s:]+")
@@ -32,11 +36,13 @@ class KonfigFehler(Exception):
 
 @dataclass(frozen=True)
 class Route:
-    """Ein Token und seine Bubble. ``nummer`` (ab 1) steht im Log statt Token oder Bubble-ID."""
+    """Ein Token, seine Bubble und die Dringlichkeit der Nachrichten. ``nummer`` (ab 1) steht
+    im Log statt Token oder Bubble-ID."""
 
     nummer: int
     token: str = field(repr=False)
     bubble: str = field(repr=False)
+    dringlichkeit: str = "standard"
 
 
 @dataclass(frozen=True)
@@ -131,17 +137,26 @@ def laden(env: Mapping[str, str] = os.environ) -> Konfig:
 
 
 def _routen(roh: str, fehler: list[str]) -> tuple[Route, ...]:
-    """``token1=bubbleId1,token2=bubbleId2``; Fehler nennen nur die Position des Eintrags."""
+    """``token1=bubbleId1,token2=bubbleId2:important``; die Dringlichkeit ist optional
+    (Standard ``standard``). Fehler nennen nur die Position des Eintrags."""
     if not roh:
         return ()
     routen: list[Route] = []
     tokens: set[str] = set()
     for nummer, eintrag in enumerate(roh.split(","), start=1):
-        token, gleich, bubble = eintrag.partition("=")
+        token, gleich, ziel = eintrag.partition("=")
+        bubble, _, dringlichkeit = ziel.partition(":")
+        dringlichkeit = dringlichkeit.lower() or "standard"
         if not gleich or not _TOKEN.fullmatch(token) or not _BUBBLE.fullmatch(bubble):
             fehler.append(
-                f"BRIDGE_ROUTES Eintrag {nummer}: erwartet token=bubbleId "
-                "(Token aus A–Z, a–z, 0–9, _ und -)"
+                f"BRIDGE_ROUTES Eintrag {nummer}: erwartet token=bubbleId oder "
+                "token=bubbleId:dringlichkeit (Token aus A–Z, a–z, 0–9, _ und -)"
+            )
+            continue
+        if dringlichkeit not in DRINGLICHKEITEN:
+            fehler.append(
+                f"BRIDGE_ROUTES Eintrag {nummer}: Dringlichkeit muss "
+                f"{', '.join(DRINGLICHKEITEN)} sein"
             )
             continue
         if len(token) < TOKEN_MIN_LAENGE:
@@ -153,5 +168,5 @@ def _routen(roh: str, fehler: list[str]) -> tuple[Route, ...]:
             fehler.append(f"BRIDGE_ROUTES Eintrag {nummer}: Token doppelt")
             continue
         tokens.add(token)
-        routen.append(Route(nummer, token, bubble))
+        routen.append(Route(nummer, token, bubble, dringlichkeit))
     return tuple(routen)
