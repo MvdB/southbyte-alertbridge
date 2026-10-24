@@ -42,13 +42,15 @@ Einzelheiten, Fehlerbilder und ein Beispiel für LiteLLM stehen in
 ## Wo sind die Grenzen?
 
 - **Nur ausgehend:** keine Ereignisse oder Antworten aus Rainbow, kein Callback-Endpunkt.
-  Die Bridge ist nur clusterintern erreichbar.
+  Im Kubernetes-Cluster ist die Bridge nur intern erreichbar (ClusterIP, NetworkPolicy).
 - **Nur Text:** `blocks`, `username`, `icon_*` und `channel` werden ignoriert, Block Kit wird
   nicht dargestellt.
 - **Fire and forget:** keine Warteschlange, kein Zwischenspeicher. Gleichzeitige Alerts
-  gehen nacheinander über eine Rainbow-Verbindung; nach einer gestörten Verbindung wird
-  einmal neu aufgebaut. Ist
-  Rainbow nicht erreichbar, bekommt der Absender `502`, `503` oder `504`.
+  gehen nacheinander über eine Anmeldung und eine Rainbow-Verbindung; nach einer gestörten
+  Verbindung wird einmal neu aufgebaut. Ist Rainbow nicht erreichbar, bekommt der Absender
+  `502`, `503` oder `504`.
+- **Ein Nutzer, eine Instanz:** Die Bridge braucht einen eigenen technischen Rainbow-Nutzer
+  und läuft je Nutzer genau einmal.
 - **Datenschutz:** Alert-Texte gehen in die Rainbow-Cloud; die Bridge selbst loggt keine
   Inhalte.
 

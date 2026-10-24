@@ -87,9 +87,9 @@ Eigenschaften des Images:
 | Basis | `python:3.14.9-slim`, per Digest gepinnt |
 | Plattformen | `linux/amd64`, `linux/arm64` |
 | Zusätzlich installiert | nichts |
-| Größe entpackt (Dateisystem) | 130,8 MB; `docker image ls` zeigt 178 MB |
+| Größe laut `docker image inspect` | amd64 119,8 MB, arm64 144,9 MB (steht je Release im Beleg) |
 | Download des Basis-Images (komprimiert, amd64) | 43,5 MB |
-| Anteil der Bridge | 107 kB (Quelltext 66 KB) |
+| Anteil der Bridge | etwa 0,1 MB (Quelltext 66 KB) |
 | Laufzeit-Nutzer | `10001:10001` |
 | Lauschender Port | nur TCP 8080 |
 | Speicher nach Start und einer Anfrage | 24 MiB |
@@ -164,9 +164,17 @@ wartet dabei höchstens 15 s, sonst `504`. Wiederholt wird nur einmal nach einem
 der Verbindung (siehe `docs/rainbow-s2s.md`).
 
 **Ein Prozess je Rainbow-Nutzer.** Jede laufende Instanz der Bridge hält eine eigene
-Anmeldung und Verbindung. Läuft der Nutzer der Bridge noch an anderer Stelle (zweite
-Instanz, Rainbow-Client), zählt das bei Rainbow mit. Deshalb hat die Bridge einen eigenen
-technischen Nutzer, und das Deployment läuft mit genau einem Replikat (`strategy: Recreate`).
+Anmeldung und Verbindung. Deshalb bekommt die Bridge einen eigenen technischen Nutzer, den
+kein Mensch im Rainbow-Client verwendet, und das Deployment läuft mit genau einem Replikat
+(`strategy: Recreate`).
+
+**Mit Docker ohne Kubernetes,** wenn der Absender auf demselben Host als Container läuft:
+- Bridge mit `-p 8091:8080` veröffentlichen (Port nach Bedarf). Die Bridge ist damit auch
+  von anderen Rechnern im Netz erreichbar; geschützt ist sie dann nur durch das Token.
+- Den Absender-Container mit `--add-host=host.docker.internal:host-gateway` starten und
+  `http://host.docker.internal:8091/hooks/<token>` als Webhook-URL eintragen.
+- Läuft auf dem Host Watchtower o. ä., die Bridge per Label davon ausnehmen
+  (`com.centurylinklabs.watchtower.enable=false`), damit sie nicht ungeprüft getauscht wird.
 
 ### Beispiel LiteLLM
 
@@ -210,7 +218,8 @@ Alert-Texte verlassen die eigene Infrastruktur und landen in der Rainbow-Cloud.
 - In LiteLLM `litellm_settings.redact_messages_in_exceptions: true` setzen und
   `general_settings.alert_types` auf das Nötige beschränken.
 - Die Bridge selbst loggt keine Inhalte, Tokens, Passwörter oder Bubble-IDs. Im Log stehen
-  nur Route-Nummer, Länge, Anzahl Stücke, Status, Dauer und die Rainbow-Nachrichten-IDs.
+  nur Route-Nummer, Länge, Anzahl Stücke, Status, Dauer und die Rainbow-Nachrichten-IDs,
+  beim Verbindungsaufbau zusätzlich die Anzahl der S2S-Verbindungen des Nutzers.
 
 ## 8. Logs
 

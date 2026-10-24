@@ -51,8 +51,6 @@ verhält sich so:
 Alle Aufrufe gehen mit `Authorization: Bearer <JWT>` und JSON-Body (`Content-Type:
 application/json`) an `/api/rainbow/ucs/v1.0`.
 
-| Schritt | Aufruf | Body | genutzt aus der Antwort |
-|---|---|---|---|
 | Schritt | wann | Aufruf | Body | genutzt aus der Antwort |
 |---|---|---|---|---|
 | Verbindung anlegen bzw. wiederverwenden | einmal | `POST /connections` | `{"connection": {"resource": "alertbridge", "callback_url": "https://callback.invalid/alertbridge"}}` | `data.id` |
