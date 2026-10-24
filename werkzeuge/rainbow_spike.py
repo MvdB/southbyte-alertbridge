@@ -18,6 +18,7 @@ Aufruf aus dem Projektverzeichnis:
 
     python werkzeuge/rainbow_spike.py --bubbles     # Bubble-IDs ermitteln (nur Konsole)
     python werkzeuge/rainbow_spike.py --verbindungen  # S2S-Verbindungen zählen (nur Konsole)
+    python werkzeuge/rainbow_spike.py --dringlichkeit  # Probe urgency (4 Nachrichten, ~20 s)
     python werkzeuge/rainbow_spike.py               # Fragen 1–7 und 9–11, mit Pausen
     python werkzeuge/rainbow_spike.py --fragen 8    # Lebensdauer, dauert gut 60 min
 
@@ -64,6 +65,10 @@ KEY_LAUFZEIT = dt.timedelta(hours=24)
 WIEDERHOLUNGEN = 20
 LAENGEN = (1500, 4000, 10000)
 LEBENSDAUER_MIN = (30, 60)
+# Werte laut Doku des Rainbow-Node-SDK (ImsService, Parameter urgency): 'high' urgent,
+# 'middle' important, 'low' information, 'std' standard. Für S2S-REST nicht dokumentiert.
+DRINGLICHKEITEN = ("std", "low", "middle", "high")
+DRINGLICHKEIT_ABSTAND_S = 5
 STANDARD_FRAGEN = "1-7,9-11"
 PFLICHT = (
     "RAINBOW_HOST",
@@ -120,7 +125,7 @@ _ID_FELD = re.compile(r"^(id|peer)$|^jid|Id$|_id$|Jid$")
 _HERKUNFT_FELD = re.compile(r"geoloc|latitude|longitude|ipAddress|userAgent|clientMetadata", re.I)
 # Nur diese Textfelder erscheinen im Klartext; alle anderen als <text:Länge>.
 _KLAR_FELD = re.compile(
-    r"^(status|state|env|type|role|privilege|lang|scope|isActive|resource"
+    r"^(status|state|env|type|role|privilege|lang|scope|isActive|resource|urgency"
     r"|callbackUrl|callback_url|presence|mode|visibility|activity|platform"
     r"|code|reason|message|msg|result)$|^error|Date$|Url$"
 )
@@ -984,6 +989,87 @@ class Spike:
             print(f"  {raum.get('id')}  {raum.get('name')}")
         return 0
 
+    def dringlichkeit_pruefen(self) -> int:
+        """Probe: Nimmt S2S beim Senden das Feld urgency an, und was speichert Rainbow?
+
+        Vier Nachrichten in die Test-Bubble (std, low, middle, high) im Abstand von wenigen
+        Sekunden, danach den Verlauf lesen. Löscht nichts: Die Verbindung teilt sich der
+        Spike mit einer laufenden Bridge desselben Nutzers (gleiche callback_url).
+        """
+        beginn = dt.datetime.now()
+        code = 0
+        try:
+            self.anmelden()
+            self.rb.frage = "Dringlichkeit"
+            cnx = self.verbindung(RESOURCE)
+            if not cnx:
+                raise Abbruch("Keine Verbindung")
+            self.join(cnx, self.bubble)
+            cv = self.konversation(cnx, self.bubble)
+            if not cv:
+                raise Abbruch("Keine Konversation zur Test-Bubble")
+            gesendet: dict[str, str] = {}
+            for nr, stufe in enumerate(DRINGLICHKEITEN):
+                if nr:
+                    time.sleep(DRINGLICHKEIT_ABSTAND_S)
+                text = f"[Spike] Dringlichkeit {stufe} ({nr + 1}/{len(DRINGLICHKEITEN)})"
+                nachricht = {
+                    "body": text,
+                    "lang": "de",
+                    "contents": [{"type": "text/markdown", "data": text}],
+                    "urgency": stufe,
+                }
+                a = self.rb.aufruf(
+                    "POST",
+                    f"{UCS}/connections/{cnx}/conversations/{cv}/messages",
+                    {"message": nachricht},
+                )
+                msg = self._id(a, "msg")
+                echo = finde_feld(a.daten, ("urgency",))
+                self.p.befund(
+                    "Dringlichkeit",
+                    f"Senden mit urgency={stufe}: {a.ergebnis}, {self.p.name(msg)}, "
+                    f"Antwort enthält urgency={echo or '–'}.",
+                )
+                if msg:
+                    gesendet[msg] = stufe
+            verlauf = self.rb.aufruf("GET", f"{UCS}/connections/{cnx}/conversations/{cv}/messages")
+            daten = verlauf.daten
+            eintraege = daten.get("data") if isinstance(daten, dict) else daten
+            eintraege = eintraege if isinstance(eintraege, list) else None
+            gefunden = [
+                e for e in eintraege or [] if isinstance(e, dict) and e.get("id") in gesendet
+            ]
+            self.p.befund(
+                "Dringlichkeit",
+                f"Verlauf: {verlauf.ergebnis}, {len(eintraege or [])} Einträge, davon "
+                f"{len(gefunden)} von {len(gesendet)} gesendeten gefunden.",
+            )
+            for e in gefunden:
+                self.p.befund(
+                    "Dringlichkeit",
+                    f"{self.p.name(e['id'])}: gesendet {gesendet[e['id']]}, im Verlauf "
+                    f"urgency={e.get('urgency', '–')}.",
+                )
+            print(
+                "\nBitte im Rainbow-Client nachsehen: Wie sind die vier Nachrichten "
+                "„[Spike] Dringlichkeit …“ gekennzeichnet, und gab es unterschiedliche Töne?"
+            )
+        except Abbruch as e:
+            self.p.befund("Abbruch", str(e))
+            code = 1
+        finally:
+            kopf = [
+                f"- Lauf: {beginn:%Y-%m-%d %H:%M} bis {dt.datetime.now():%H:%M}",
+                f"- Host: {self.env['RAINBOW_HOST']}",
+                "- Probe: Dringlichkeit (urgency) beim Senden über S2S",
+                f"- Python {platform.python_version()}",
+                "- Geheimnisse entfernt; IDs als Alias (bubble#test = Test-Bubble, cnx = "
+                "Verbindung, cv = Konversation, msg = Nachricht). Nichts gelöscht.",
+            ]
+            print(f"\nProtokoll: {self.p.schreiben(kopf)}")
+        return code
+
     def verbindungen_auflisten(self) -> int:
         """Listet die S2S-Verbindungen des Nutzers (nur Konsole, kein Protokoll, löscht nichts).
 
@@ -1077,6 +1163,11 @@ def main() -> int:
         action="store_true",
         help="nur die S2S-Verbindungen des Nutzers auflisten (löscht nichts)",
     )
+    parser.add_argument(
+        "--dringlichkeit",
+        action="store_true",
+        help="Probe: vier Nachrichten mit urgency std/low/middle/high (löscht nichts)",
+    )
     args = parser.parse_args()
     nur_auflisten = args.bubbles or args.verbindungen
     pflicht = PFLICHT if nur_auflisten else (*PFLICHT, "SPIKE_BUBBLE_ID")
@@ -1094,6 +1185,8 @@ def main() -> int:
     spike = Spike(dict(os.environ), args.fragen)
     if args.verbindungen:
         return spike.verbindungen_auflisten()
+    if args.dringlichkeit:
+        return spike.dringlichkeit_pruefen()
     return spike.bubbles() if args.bubbles else spike.ausfuehren()
 
 

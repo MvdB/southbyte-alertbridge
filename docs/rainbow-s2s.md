@@ -11,6 +11,7 @@ Basis-URL: `https://<RAINBOW_HOST>`, z. B. `openrainbow.com` (Betrieb) oder
 - **Anmeldung:** REST-Dokumentation auf developers.openrainbow.com, Authentication Portal.
 - **Senden (S2S):** Dokumentation des ALE-Starterkits `rainbow-s2s-starterkit-nodejs`
   (Version 1.0.1-alpha-002).
+- **Dringlichkeit:** Doku des Rainbow-Node-SDK (`ImsService`, Parameter `urgency`).
 
 ## Anmeldung
 
@@ -57,7 +58,7 @@ application/json`) an `/api/rainbow/ucs/v1.0`.
 | Verbindungen zählen (nur fürs Log) | einmal | `GET /connections` | – | Anzahl in `data` |
 | Bubble betreten | einmal je Bubble | `POST /connections/{cnxId}/rooms/{bubbleId}/join` | – | – |
 | Konversation zur Bubble | einmal je Bubble | `POST /connections/{cnxId}/conversations` | `{"conversation": {"type": "room", "peer": "<bubbleId>"}}` | `data.id` |
-| Nachricht | je Stück | `POST /connections/{cnxId}/conversations/{cvId}/messages` | `{"message": {"body": "<Klartext>", "lang": "<BRIDGE_LANG>", "contents": [{"type": "text/markdown", "data": "<Markdown>"}]}}` | `data.id` |
+| Nachricht | je Stück | `POST /connections/{cnxId}/conversations/{cvId}/messages` | `{"message": {"body": "<Klartext>", "lang": "<BRIDGE_LANG>", "contents": [{"type": "text/markdown", "data": "<Markdown>"}], "urgency": "<Wert>"}}`, `urgency` nur bei anderer Dringlichkeit als Standard | `data.id` |
 
 „Einmal“ heißt: bei der ersten Sendung des Prozesses und nach einem Neuaufbau.
 
@@ -71,6 +72,11 @@ application/json`) an `/api/rainbow/ucs/v1.0`.
 - **Neuaufbau:** Antwortet Rainbow bei `join`, Konversation oder Nachricht mit `404` oder
   `5xx`, verwirft die Bridge Verbindung und Konversationen und baut sie genau einmal neu
   auf; danach sendet sie die noch offenen Stücke.
+- **Dringlichkeit:** Das Feld `urgency` nennt die Starterkit-Doku nicht. Die Werte stammen
+  aus der Doku des Rainbow-Node-SDK (Parameter `urgency`: `low` information, `middle`
+  important, `high` urgent). Die Bridge setzt `information` → `low`, `important` → `middle`,
+  `emergency` → `high` und lässt das Feld bei `standard` weg. `emergency` (Notfall)
+  erfordert nach aktuellem Stand eine gesonderte Rainbow-Lizenz.
 - **`callback_url`** ist ein Platzhalter unter `.invalid` (RFC 2606) und damit nie
   erreichbar. Die Bridge empfängt keine Ereignisse aus Rainbow.
 - **Lange Alerts** teilt die Bridge an Zeilengrenzen in Stücke von höchstens

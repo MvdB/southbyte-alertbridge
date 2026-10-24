@@ -43,6 +43,11 @@ SPERRE_S = 15 * 60
 KONTO_GESPERRT = 401501
 KONTO_SPERRE_S = 60 * 60
 MAX_ANTWORT_BYTES = 1 << 20
+# Dringlichkeit je Route (Namen wie in der Rainbow-Oberfläche) → Feld ``urgency``.
+# Werte laut Doku des Rainbow-Node-SDK: 'low' information, 'middle' important, 'high' urgent.
+# Für Standard lässt die Bridge das Feld weg. Emergency erfordert nach aktuellem Stand
+# (Rainbow-Weboberfläche) eine gesonderte Lizenz; ohne sie erscheint die Nachricht normal.
+URGENCY = {"standard": None, "information": "low", "important": "middle", "emergency": "high"}
 
 log = logging.getLogger("alertbridge.rainbow")
 
@@ -219,20 +224,24 @@ class Rainbow:
         self._cnx: str | None = None
         self._konversationen: dict[str, str] = {}
 
-    def senden(self, bubble: str, stuecke: list[tuple[str, str]]) -> list[str]:
+    def senden(
+        self, bubble: str, stuecke: list[tuple[str, str]], dringlichkeit: str = "standard"
+    ) -> list[str]:
         """Sendet die Stücke (Markdown, Klartext) in die Bubble; liefert die Nachrichten-IDs.
 
         Wartet auf den Sendekanal höchstens bis zum Ende der eigenen Frist. Je Sendung
         höchstens ein neuer Login (bei 401) und ein Neuaufbau der Verbindung (bei 404 oder
-        5xx); danach geht es mit den noch offenen Stücken weiter.
+        5xx); danach geht es mit den noch offenen Stücken weiter. Alle Stücke tragen die
+        Dringlichkeit der Route.
         """
+        urgency = URGENCY[dringlichkeit]
         frist = self._uhr() + SENDEFRIST_S
         gesendet: list[str] = []
         try:
             if not self._lock.acquire(timeout=max(0.0, frist - self._uhr())):
                 raise Zeitueberschreitung("Sendekanal belegt, Sendefrist überschritten")
             try:
-                self._senden(bubble, stuecke, gesendet, frist)
+                self._senden(bubble, stuecke, urgency, gesendet, frist)
             finally:
                 self._lock.release()
         except Sendefehler as e:
@@ -241,7 +250,12 @@ class Rainbow:
         return gesendet
 
     def _senden(
-        self, bubble: str, stuecke: list[tuple[str, str]], gesendet: list[str], frist: float
+        self,
+        bubble: str,
+        stuecke: list[tuple[str, str]],
+        urgency: str | None,
+        gesendet: list[str],
+        frist: float,
     ) -> None:
         token, neu_angemeldet = self._token_holen(frist)
         neu_verbunden = False
@@ -249,7 +263,7 @@ class Rainbow:
             try:
                 cv = self._konversation(token, bubble, frist)
                 for markdown, klartext in stuecke[len(gesendet) :]:
-                    gesendet.append(self._nachricht(token, cv, markdown, klartext, frist))
+                    gesendet.append(self._nachricht(token, cv, markdown, klartext, urgency, frist))
                 return
             except _NichtAngemeldet:
                 if neu_angemeldet:
@@ -297,12 +311,22 @@ class Rainbow:
         self._konversationen[bubble] = _id(antwort, "Konversation")
         return self._konversationen[bubble]
 
-    def _nachricht(self, token: str, cv: str, markdown: str, klartext: str, frist: float) -> str:
-        nachricht = {
+    def _nachricht(
+        self,
+        token: str,
+        cv: str,
+        markdown: str,
+        klartext: str,
+        urgency: str | None,
+        frist: float,
+    ) -> str:
+        nachricht: dict[str, object] = {
             "body": klartext,
             "lang": self._k.sprache,
             "contents": [{"type": "text/markdown", "data": markdown}],
         }
+        if urgency:
+            nachricht["urgency"] = urgency
         pfad = f"/connections/{_q(self._cnx or '')}/conversations/{_q(cv)}/messages"
         return _id(self._s2s("Nachricht", pfad, {"message": nachricht}, token, frist), "Nachricht")
 

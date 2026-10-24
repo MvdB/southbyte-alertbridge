@@ -106,6 +106,28 @@ def test_routen_fehler_nennen_nur_die_position(routen, erwartet):
     assert TOKEN_A not in meldung and BUBBLE_A not in meldung
 
 
+def test_dringlichkeit_je_route():
+    k = laden(BRIDGE_ROUTES=f"{TOKEN_A}={BUBBLE_A}:Important,{TOKEN_B}={BUBBLE_B}:information")
+    assert [(r.bubble, r.dringlichkeit) for r in k.routen] == [
+        (BUBBLE_A, "important"),
+        (BUBBLE_B, "information"),
+    ]
+
+
+@pytest.mark.parametrize("eintrag", [f"{TOKEN_A}={BUBBLE_A}", f"{TOKEN_A}={BUBBLE_A}:standard"])
+def test_ohne_angabe_gilt_standard(eintrag):
+    assert laden(BRIDGE_ROUTES=eintrag).routen[0].dringlichkeit == "standard"
+
+
+@pytest.mark.parametrize("stufe", ["high", "middle", "wichtig", "important:x"])
+def test_unbekannte_dringlichkeit(stufe):
+    meldung = fehler(BRIDGE_ROUTES=f"{TOKEN_A}={BUBBLE_A}:{stufe}")
+    assert (
+        "Eintrag 1: Dringlichkeit muss standard, information, important, emergency sein" in meldung
+    )
+    assert TOKEN_A not in meldung and BUBBLE_A not in meldung
+
+
 def test_dieselbe_bubble_fuer_mehrere_tokens():
     k = laden(BRIDGE_ROUTES=f"{TOKEN_A}={BUBBLE_A},{TOKEN_B}={BUBBLE_A}")
     assert {r.bubble for r in k.routen} == {BUBBLE_A}

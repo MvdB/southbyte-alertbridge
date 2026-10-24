@@ -36,7 +36,9 @@ log = logging.getLogger("alertbridge.server")
 
 
 class Sender(Protocol):
-    def senden(self, bubble: str, stuecke: list[tuple[str, str]]) -> list[str]: ...
+    def senden(
+        self, bubble: str, stuecke: list[tuple[str, str]], dringlichkeit: str = "standard"
+    ) -> list[str]: ...
 
 
 class BridgeServer(ThreadingHTTPServer):
@@ -122,7 +124,10 @@ class Handler(BaseHTTPRequestHandler):
             self._antwort(HTTPStatus.NOT_FOUND)
             return
         with self.server.sendung():
-            felder: dict[str, object] = {"route": route.nummer}
+            felder: dict[str, object] = {
+                "route": route.nummer,
+                "dringlichkeit": route.dringlichkeit,
+            }
             status = self._webhook(route, felder)
         felder["status"] = int(status)
         felder["dauer_ms"] = int((time.monotonic() - beginn) * 1000)
@@ -164,7 +169,9 @@ class Handler(BaseHTTPRequestHandler):
         felder["stuecke"] = len(stuecke)
         paare = [(s, formatting.markdown_zu_klartext(s)) for s in stuecke]
         try:
-            felder["nachrichten"] = self.server.sender.senden(route.bubble, paare)
+            felder["nachrichten"] = self.server.sender.senden(
+                route.bubble, paare, route.dringlichkeit
+            )
         except Sendefehler as e:
             felder["fehler"] = str(e)
             felder["gesendet"] = f"{len(e.gesendet)}/{len(stuecke)}"
