@@ -158,7 +158,15 @@ Antworten der Bridge:
 | Login-Sperre oder Ratenlimit | `503` |
 | Zeitüberschreitung | `504` |
 
-Die Bridge wiederholt nichts und speichert nichts zwischen.
+Die Bridge speichert keine Alerts zwischen. Treffen mehrere Webhooks gleichzeitig ein,
+sendet sie sie nacheinander über eine Anmeldung und eine Rainbow-Verbindung. Jeder Webhook
+wartet dabei höchstens 15 s, sonst `504`. Wiederholt wird nur einmal nach einem Neuaufbau
+der Verbindung (siehe `docs/rainbow-s2s.md`).
+
+**Ein Prozess je Rainbow-Nutzer.** Jede laufende Instanz der Bridge hält eine eigene
+Anmeldung und Verbindung. Läuft der Nutzer der Bridge noch an anderer Stelle (zweite
+Instanz, Rainbow-Client), zählt das bei Rainbow mit. Deshalb hat die Bridge einen eigenen
+technischen Nutzer, und das Deployment läuft mit genau einem Replikat (`strategy: Recreate`).
 
 ### Beispiel LiteLLM
 
@@ -213,6 +221,8 @@ Zusatzfelder.
 |---|---|
 | `gestartet` | Version, Port, Anzahl Routen, Rainbow-Host |
 | `angemeldet`, `JWT erneuert` | Login bzw. Erneuern erfolgreich, `gueltig_min` |
+| `Verbindung aufgebaut` | Rainbow-Verbindung steht; `verbindungen` = Anzahl der S2S-Verbindungen des Nutzers (erwartet 1) |
+| `Verbindung gestört, baue sie neu auf` | `schritt`, `rainbow_status`, `rainbow_code` des Fehlers vor dem Neuaufbau |
 | `Webhook` | eine Sendung: `route` (Position in `BRIDGE_ROUTES`), `zeichen`, `stuecke`, `nachrichten`, `status`, `dauer_ms`; bei Fehlern `fehler`, `gesendet` (z. B. `1/3`), `rainbow_status`, `rainbow_code` |
 | `abgewiesen` | unbekanntes Token oder unbekannter Pfad (`404`) |
 | `Login abgelehnt` | `rainbow_code`, `fehlversuche`, `sperre_s` |
@@ -231,8 +241,10 @@ Zusatzfelder.
 | `502`, `join: abgelehnt` o. ä. | vermutlich falsche Bubble-ID oder fehlende Mitgliedschaft; das genaue Fehlerbild ist noch offen (`docs/offene-punkte.md`) | Bubble-ID mit `--bubbles` prüfen, Mitgliedschaft prüfen |
 | `502`, `Rainbow nicht erreichbar` | DNS, Egress, Proxy oder TLS (CA-Bundle) | Abschnitt 6 |
 | `503`, `Ratenlimit` | Rainbow antwortet `429` | Menge der Alerts im Absender senken |
-| `504` | Sendung dauerte über 15 s | Netzweg und Proxy prüfen |
-| Log nennt `gesendet: 1/3` | späteres Stück gescheitert, frühere sind in der Bubble | Ursache wie oben; nichts wird wiederholt |
+| `504` | Sendung dauerte über 15 s, Wartezeit auf den Sendekanal eingerechnet | Netzweg und Proxy prüfen; bei sehr vielen gleichzeitigen Alerts die Menge im Absender senken |
+| Log nennt `gesendet: 1/3` | späteres Stück auch nach Neuaufbau gescheitert, frühere sind in der Bubble | Ursache wie oben |
+| `Verbindung aufgebaut` mit `verbindungen` über 1 | weitere S2S-Verbindungen des Nutzers, z. B. eine zweite Instanz der Bridge | nur eine Instanz je Nutzer betreiben; Bestand mit `python werkzeuge/rainbow_spike.py --verbindungen` ansehen |
+| Rainbow-Client eines Menschen wird abgemeldet | Bridge und Client teilen sich denselben Rainbow-Nutzer | eigenen technischen Nutzer für die Bridge verwenden, nur eine Instanz |
 
 ## 10. Warum keine Webframework-Abhängigkeit
 

@@ -27,7 +27,11 @@ Vor jeder Sendung liest sie aus dem JWT-Payload `exp`, `countRenewed` und `maxTo
 |---|---|
 | mindestens 5 Minuten | JWT weiterverwenden |
 | unter 5 Minuten und `countRenewed < maxTokenRenew` | erneuern |
-| sonst, oder Erneuern scheitert | neu anmelden |
+| nicht erneuerbar oder Erneuern scheitert | weiterverwenden, solange mehr als 15 s übrig sind (die Sendefrist) |
+| abgelaufen oder höchstens 15 s übrig | neu anmelden |
+
+So meldet sich die Bridge so selten wie möglich neu an. Alle Sendungen eines Prozesses
+nutzen denselben JWT.
 
 **Schutz vor der Kontosperre:** Rainbow sperrt ein Konto nach mehreren abgewiesenen
 Anmeldungen. Die Antwort ist dann `401` mit `errorDetailsCode` `401501`. Die Bridge
@@ -49,13 +53,26 @@ application/json`) an `/api/rainbow/ucs/v1.0`.
 
 | Schritt | Aufruf | Body | genutzt aus der Antwort |
 |---|---|---|---|
-| Verbindung anlegen bzw. wiederverwenden | `POST /connections` | `{"connection": {"resource": "alertbridge", "callback_url": "https://callback.invalid/alertbridge"}}` | `data.id` |
-| Bubble betreten | `POST /connections/{cnxId}/rooms/{bubbleId}/join` | – | – |
-| Konversation zur Bubble | `POST /connections/{cnxId}/conversations` | `{"conversation": {"type": "room", "peer": "<bubbleId>"}}` | `data.id` |
-| Nachricht je Stück | `POST /connections/{cnxId}/conversations/{cvId}/messages` | `{"message": {"body": "<Klartext>", "lang": "<BRIDGE_LANG>", "contents": [{"type": "text/markdown", "data": "<Markdown>"}]}}` | `data.id` |
+| Schritt | wann | Aufruf | Body | genutzt aus der Antwort |
+|---|---|---|---|---|
+| Verbindung anlegen bzw. wiederverwenden | einmal | `POST /connections` | `{"connection": {"resource": "alertbridge", "callback_url": "https://callback.invalid/alertbridge"}}` | `data.id` |
+| Verbindungen zählen (nur fürs Log) | einmal | `GET /connections` | – | Anzahl in `data` |
+| Bubble betreten | einmal je Bubble | `POST /connections/{cnxId}/rooms/{bubbleId}/join` | – | – |
+| Konversation zur Bubble | einmal je Bubble | `POST /connections/{cnxId}/conversations` | `{"conversation": {"type": "room", "peer": "<bubbleId>"}}` | `data.id` |
+| Nachricht | je Stück | `POST /connections/{cnxId}/conversations/{cvId}/messages` | `{"message": {"body": "<Klartext>", "lang": "<BRIDGE_LANG>", "contents": [{"type": "text/markdown", "data": "<Markdown>"}]}}` | `data.id` |
 
-- **Jede Sendung durchläuft alle Schritte.** Die Bridge speichert weder Verbindungs- noch
-  Konversations-IDs. Verbindungen löscht sie nie; `DELETE` benutzt sie nicht.
+„Einmal“ heißt: bei der ersten Sendung des Prozesses und nach einem Neuaufbau.
+
+- **Ein Sendekanal je Prozess.** Alle Sendungen laufen nacheinander über einen JWT und
+  eine gehaltene Verbindung, auch wenn mehrere Webhooks gleichzeitig eintreffen. Ein
+  Webhook wartet höchstens bis zum Ende seiner 15-s-Frist auf den Kanal.
+- **Wiederverwendung:** Laut Starterkit-Doku verwendet Rainbow eine bestehende Verbindung
+  des Nutzers mit gleicher `resource` oder `callback_url` wieder. Auch nach einem Neustart
+  landet die Bridge deshalb auf derselben Verbindung. Sie löscht Verbindungen nie und
+  benutzt `DELETE` nicht.
+- **Neuaufbau:** Antwortet Rainbow bei `join`, Konversation oder Nachricht mit `404` oder
+  `5xx`, verwirft die Bridge Verbindung und Konversationen und baut sie genau einmal neu
+  auf; danach sendet sie die noch offenen Stücke.
 - **`callback_url`** ist ein Platzhalter unter `.invalid` (RFC 2606) und damit nie
   erreichbar. Die Bridge empfängt keine Ereignisse aus Rainbow.
 - **Lange Alerts** teilt die Bridge an Zeilengrenzen in Stücke von höchstens
@@ -69,9 +86,10 @@ application/json`) an `/api/rainbow/ucs/v1.0`.
 |---|---|
 | alle Stücke gesendet | `200`, Body `ok` |
 | `401` bei S2S | einmal neu anmelden und mit den offenen Stücken fortsetzen |
+| `404` oder `5xx` bei S2S | Verbindung einmal neu aufbauen und fortsetzen; scheitert es wieder, `502` |
 | `429` (Ratenlimit) | `503`, keine Wiederholung |
 | andere Fehler, Antwort ohne ID, nicht erreichbar | `502` |
-| Sendung dauert insgesamt länger als 15 s | `504` |
+| Sendung dauert insgesamt länger als 15 s, Wartezeit auf den Sendekanal eingerechnet | `504` |
 
 Bereits gesendete Stücke bleiben in der Bubble; das Log nennt, wie viele es waren.
 

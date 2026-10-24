@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Rainbow-Client: JWT-Login, Erneuern, Login-Sperre und der zustandslose Sendeablauf.
+"""Rainbow-Client: JWT-Login, Erneuern, Login-Sperre und eine gehaltene S2S-Verbindung.
 
-Je Sendung: Verbindung anlegen bzw. wiederverwenden, Bubble betreten (join), Konversation
-zur Bubble öffnen, je Stück eine Nachricht senden. Die Verbindung wird nie gelöscht; im
-Speicher liegt nur der JWT.
+Ein Sendekanal je Prozess: Alle Sendungen laufen nacheinander unter einem Lock, über einen
+JWT und eine Verbindung. Verbindung, join und Konversation entstehen nur bei der ersten
+Sendung in eine Bubble; danach ist jede Sendung ein Aufruf je Stück. Auch wenn mehrere
+Webhooks zugleich eintreffen, gibt es so höchstens eine Anmeldung und eine Verbindung zur
+selben Zeit. Die Verbindung wird nie gelöscht.
 
 Quellen: Authentication Portal auf developers.openrainbow.com (Login, Renew, Inhalt des
 JWT, Kontosperre) und die Doku des ALE-Starterkits rainbow-s2s-starterkit-nodejs für die
@@ -77,6 +79,16 @@ class Zeitueberschreitung(Sendefehler):
 
 class _NichtAngemeldet(Exception):
     """S2S antwortet 401: JWT ungültig."""
+
+
+class _VerbindungGestoert(Exception):
+    """S2S antwortet 404 oder 5xx: Verbindung oder Konversation vermutlich nicht mehr gültig."""
+
+    def __init__(self, schritt: str, status: int, code: int | None):
+        super().__init__(schritt)
+        self.schritt = schritt
+        self.status = status
+        self.code = code
 
 
 class _KeineWeiterleitung(urllib.request.HTTPRedirectHandler):
@@ -162,6 +174,8 @@ def _q(wert: str) -> str:
 
 
 class Rainbow:
+    """Ein Sendekanal je Prozess: JWT, eine S2S-Verbindung und je Bubble die Konversation."""
+
     def __init__(
         self,
         konfig: Konfig,
@@ -174,64 +188,112 @@ class Rainbow:
         self._transport = transport
         self._uhr = uhr
         self._wanduhr = wanduhr
+        # Schützt alles Folgende; Sendungen laufen dadurch strikt nacheinander.
         self._lock = threading.Lock()
         self._token: str | None = None
         self._fehlversuche = 0
         self._gesperrt_bis = 0.0
+        self._cnx: str | None = None
+        self._konversationen: dict[str, str] = {}
 
     def senden(self, bubble: str, stuecke: list[tuple[str, str]]) -> list[str]:
         """Sendet die Stücke (Markdown, Klartext) in die Bubble; liefert die Nachrichten-IDs.
 
-        Höchstens ein Login je Sendung: Meldet S2S 401, wird einmal neu angemeldet und mit
-        den noch offenen Stücken fortgesetzt.
+        Wartet auf den Sendekanal höchstens bis zum Ende der eigenen Frist. Je Sendung
+        höchstens ein neuer Login (bei 401) und ein Neuaufbau der Verbindung (bei 404 oder
+        5xx); danach geht es mit den noch offenen Stücken weiter.
         """
         frist = self._uhr() + SENDEFRIST_S
         gesendet: list[str] = []
         try:
-            token, frisch = self._token_holen(frist)
+            if not self._lock.acquire(timeout=max(0.0, frist - self._uhr())):
+                raise Zeitueberschreitung("Sendekanal belegt, Sendefrist überschritten")
             try:
-                self._ablauf(token, bubble, stuecke, gesendet, frist)
-            except _NichtAngemeldet:
-                if frisch:
-                    raise RainbowFehler("S2S lehnt den neuen JWT ab", 401) from None
-                self._verwerfen(token)
-                token, _ = self._token_holen(frist)
-                try:
-                    self._ablauf(token, bubble, stuecke, gesendet, frist)
-                except _NichtAngemeldet:
-                    raise RainbowFehler("S2S lehnt den neuen JWT ab", 401) from None
+                self._senden(bubble, stuecke, gesendet, frist)
+            finally:
+                self._lock.release()
         except Sendefehler as e:
             e.gesendet = gesendet
             raise
         return gesendet
 
-    def _ablauf(
-        self,
-        token: str,
-        bubble: str,
-        stuecke: list[tuple[str, str]],
-        gesendet: list[str],
-        frist: float,
+    def _senden(
+        self, bubble: str, stuecke: list[tuple[str, str]], gesendet: list[str], frist: float
     ) -> None:
-        # Feldname callback_url so, wie die API ihn erwartet.
-        verbindung = {"resource": RESSOURCE, "callback_url": CALLBACK_PLATZHALTER}
-        antwort = self._s2s("Verbindung", "/connections", {"connection": verbindung}, token, frist)
-        cnx = _q(_id(antwort, "Verbindung"))
+        token, neu_angemeldet = self._token_holen(frist)
+        neu_verbunden = False
+        while True:
+            try:
+                cv = self._konversation(token, bubble, frist)
+                for markdown, klartext in stuecke[len(gesendet) :]:
+                    gesendet.append(self._nachricht(token, cv, markdown, klartext, frist))
+                return
+            except _NichtAngemeldet:
+                if neu_angemeldet:
+                    raise RainbowFehler("S2S lehnt den neuen JWT ab", 401) from None
+                token, neu_angemeldet = self._anmelden(frist), True
+            except _VerbindungGestoert as e:
+                if neu_verbunden:
+                    raise RainbowFehler(f"{e.schritt}: abgelehnt", e.status, e.code) from None
+                log.warning(
+                    "Verbindung gestört, baue sie neu auf",
+                    extra={
+                        "felder": {
+                            "schritt": e.schritt,
+                            "rainbow_status": e.status,
+                            "rainbow_code": e.code,
+                        }
+                    },
+                )
+                self._cnx = None
+                self._konversationen.clear()
+                neu_verbunden = True
+
+    def _konversation(self, token: str, bubble: str, frist: float) -> str:
+        """Konversations-ID zur Bubble. Verbindung, join und Konversation entstehen nur beim
+        ersten Mal bzw. nach einem Neuaufbau."""
+        if bubble in self._konversationen:
+            return self._konversationen[bubble]
+        if self._cnx is None:
+            # Feldname callback_url so, wie die API ihn erwartet.
+            verbindung = {"resource": RESSOURCE, "callback_url": CALLBACK_PLATZHALTER}
+            antwort = self._s2s(
+                "Verbindung", "/connections", {"connection": verbindung}, token, frist
+            )
+            self._cnx = _id(antwort, "Verbindung")
+            log.info(
+                "Verbindung aufgebaut",
+                extra={"felder": {"verbindungen": self._verbindungen_zaehlen(token, frist)}},
+            )
+        cnx = _q(self._cnx)
         self._s2s("join", f"/connections/{cnx}/rooms/{_q(bubble)}/join", None, token, frist)
         konversation = {"conversation": {"type": "room", "peer": bubble}}
         antwort = self._s2s(
             "Konversation", f"/connections/{cnx}/conversations", konversation, token, frist
         )
-        cv = _q(_id(antwort, "Konversation"))
-        for markdown, klartext in stuecke[len(gesendet) :]:
-            nachricht = {
-                "body": klartext,
-                "lang": self._k.sprache,
-                "contents": [{"type": "text/markdown", "data": markdown}],
-            }
-            pfad = f"/connections/{cnx}/conversations/{cv}/messages"
-            antwort = self._s2s("Nachricht", pfad, {"message": nachricht}, token, frist)
-            gesendet.append(_id(antwort, "Nachricht"))
+        self._konversationen[bubble] = _id(antwort, "Konversation")
+        return self._konversationen[bubble]
+
+    def _nachricht(self, token: str, cv: str, markdown: str, klartext: str, frist: float) -> str:
+        nachricht = {
+            "body": klartext,
+            "lang": self._k.sprache,
+            "contents": [{"type": "text/markdown", "data": markdown}],
+        }
+        pfad = f"/connections/{_q(self._cnx or '')}/conversations/{_q(cv)}/messages"
+        return _id(self._s2s("Nachricht", pfad, {"message": nachricht}, token, frist), "Nachricht")
+
+    def _verbindungen_zaehlen(self, token: str, frist: float) -> int | None:
+        """Anzahl der S2S-Verbindungen des Nutzers, nur fürs Log. Sammeln sich Verbindungen
+        an, fällt es dort auf; ein Fehler hier stört das Senden nicht."""
+        try:
+            status, daten = self._aufruf(
+                "GET", UCS + "/connections", {"Authorization": f"Bearer {token}"}, None, frist
+            )
+        except Sendefehler:
+            return None
+        liste = daten.get("data") if isinstance(daten, dict) else None
+        return len(liste) if status == 200 and isinstance(liste, list) else None
 
     def _s2s(self, schritt: str, pfad: str, inhalt: object, token: str, frist: float) -> object:
         status, daten = self._aufruf(
@@ -241,6 +303,8 @@ class Rainbow:
             raise _NichtAngemeldet
         if status == 429:
             raise RainbowUeberlastet(f"{schritt}: Ratenlimit", status, _code(daten))
+        if status == 404 or status >= 500:
+            raise _VerbindungGestoert(schritt, status, _code(daten))
         if not 200 <= status < 300:
             raise RainbowFehler(f"{schritt}: abgelehnt", status, _code(daten))
         return daten
@@ -263,20 +327,23 @@ class Rainbow:
         return self._transport(methode, self._basis + pfad, kopf, body, rest)
 
     def _token_holen(self, frist: float) -> tuple[str, bool]:
-        """Gültiger JWT und ob er in diesem Aufruf per Login entstand."""
-        with self._lock:
-            if self._token:
-                nutzlast = jwt_nutzlast(self._token)
-                ablauf = nutzlast.get("exp")
-                if not isinstance(ablauf, int | float):
-                    # Ablauf unbekannt: verwenden, bis S2S 401 meldet.
-                    return self._token, False
-                rest = ablauf - self._wanduhr()
-                if rest > ERNEUERN_AB_S:
-                    return self._token, False
-                if rest > 0 and _erneuerbar(nutzlast) and self._erneuern(frist):
-                    return self._token, False
-            return self._anmelden(frist), True
+        """Gültiger JWT und ob er in diesem Aufruf per Login entstand (unter dem Sende-Lock)."""
+        if self._token:
+            nutzlast = jwt_nutzlast(self._token)
+            ablauf = nutzlast.get("exp")
+            if not isinstance(ablauf, int | float):
+                # Ablauf unbekannt: verwenden, bis S2S 401 meldet.
+                return self._token, False
+            rest = ablauf - self._wanduhr()
+            if rest > ERNEUERN_AB_S:
+                return self._token, False
+            if rest > 0 and _erneuerbar(nutzlast) and self._erneuern(frist):
+                return self._token, False
+            # Nicht erneuerbar: weiterverwenden, solange er die Sendung sicher überdauert.
+            # So meldet sich die Bridge so selten wie möglich neu an.
+            if rest > SENDEFRIST_S:
+                return self._token, False
+        return self._anmelden(frist), True
 
     def _erneuern(self, frist: float) -> bool:
         status, daten = self._aufruf(
@@ -333,11 +400,6 @@ class Rainbow:
                 },
             )
         raise RainbowFehler("Login abgelehnt", status, code)
-
-    def _verwerfen(self, token: str) -> None:
-        with self._lock:
-            if self._token == token:
-                self._token = None
 
     def _laufzeit(self) -> dict:
         ablauf = jwt_nutzlast(self._token or "").get("exp")

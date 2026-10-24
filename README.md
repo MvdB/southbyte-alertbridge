@@ -45,7 +45,9 @@ Einzelheiten, Fehlerbilder und ein Beispiel für LiteLLM stehen in
   Die Bridge ist nur clusterintern erreichbar.
 - **Nur Text:** `blocks`, `username`, `icon_*` und `channel` werden ignoriert, Block Kit wird
   nicht dargestellt.
-- **Fire and forget:** keine Warteschlange, keine Wiederholung, kein Zwischenspeicher. Ist
+- **Fire and forget:** keine Warteschlange, kein Zwischenspeicher. Gleichzeitige Alerts
+  gehen nacheinander über eine Rainbow-Verbindung; nach einer gestörten Verbindung wird
+  einmal neu aufgebaut. Ist
   Rainbow nicht erreichbar, bekommt der Absender `502`, `503` oder `504`.
 - **Datenschutz:** Alert-Texte gehen in die Rainbow-Cloud; die Bridge selbst loggt keine
   Inhalte.
