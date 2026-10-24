@@ -24,7 +24,22 @@ def test_manifeste_vollstaendig():
         "service.yaml",
         "networkpolicy.yaml",
         "secret.example.yaml",
+        "configmap.example.yaml",
     }
+
+
+def test_configmap_beispiel_enthaelt_keine_geheimnisse():
+    text = inhalt(K8S / "configmap.example.yaml")
+    for schluessel in ("APP_SECRET", "LOGIN", "PASSWORD", "BRIDGE_ROUTES"):
+        assert schluessel not in text
+
+
+def test_deployment_secret_ist_letzte_quelle_configmap_optional():
+    text = inhalt(K8S / "deployment.yaml")
+    assert text.index("configMapRef:") < text.index("secretRef:")
+    assert re.search(
+        r"configMapRef:\s*\n\s*name: southbyte-alertbridge\s*\n\s*optional: true", text
+    )
 
 
 @pytest.mark.parametrize("pfad", MANIFESTE, ids=lambda p: p.name)

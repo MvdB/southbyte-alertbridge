@@ -90,8 +90,9 @@ def test_healthz_ohne_rainbow_aufruf_beim_start():
     finally:
         prozess.kill()
         ausgabe, fehler = prozess.communicate(timeout=10)
-    ereignisse = [z["ereignis"] for z in zeilen(ausgabe)]
-    assert ereignisse == ["gestartet"]
+    (start,) = zeilen(ausgabe)
+    assert start["ereignis"] == "gestartet"
+    assert start["proxy"] in ("keiner", "HTTPS-Proxy", "HTTP-Proxy, auch für HTTPS")
     assert fehler == ""
 
 

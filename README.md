@@ -33,10 +33,9 @@ mehrere Bubbles, z. B. eine je Meldungsart.
 3. Image bauen und starten: lokal mit `docker run --env-file .env …`, im Cluster mit der
    Kustomize-Basis in `deploy/k8s` und einem Secret aus derselben `.env`.
 4. Beim Absender die Slack-Webhook-URL durch
-   `http://southbyte-alertbridge.<namespace>.svc:8080/hooks/<token>` ersetzen.
+   `http://southbyte-alertbridge.<namespace>.svc.cluster.local:8080/hooks/<token>` ersetzen.
 
-Einzelheiten, Fehlerbilder und ein Beispiel für LiteLLM stehen in
-[docs/betrieb.md](docs/betrieb.md). Welche Rainbow-Endpunkte die Bridge nutzt, steht in
+Einzelheiten und Fehlerbilder stehen in [docs/betrieb.md](docs/betrieb.md). Welche Rainbow-Endpunkte die Bridge nutzt, steht in
 [docs/rainbow-s2s.md](docs/rainbow-s2s.md).
 
 ## Wo sind die Grenzen?

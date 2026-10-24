@@ -92,4 +92,5 @@ application/json`) an `/api/rainbow/ucs/v1.0`.
 Bereits gesendete Stücke bleiben in der Bubble; das Log nennt, wie viele es waren.
 
 Die Bridge folgt keinen Weiterleitungen, damit die Auth-Header nicht an ein anderes Ziel
-gehen. `HTTPS_PROXY`, `NO_PROXY` und `SSL_CERT_FILE` wirken wie in Python üblich.
+gehen. `HTTPS_PROXY`, `NO_PROXY` und `SSL_CERT_FILE` wirken wie in Python üblich; ist nur
+`HTTP_PROXY` gesetzt, gilt er auch für HTTPS.

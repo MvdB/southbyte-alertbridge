@@ -4,6 +4,7 @@ import json
 import logging
 import threading
 import time
+import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from urllib.parse import urlsplit
 
@@ -660,6 +661,41 @@ def test_transport_nicht_erreichbar():
     # Großzügiger Timeout: Windows wiederholt den Verbindungsaufbau zu geschlossenen Ports.
     with pytest.raises(RainbowFehler, match="nicht erreichbar"):
         urllib_transport("GET", "http://127.0.0.1:1/", {}, None, 10)
+
+
+PROXY_VARIABLEN = ("HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy")
+
+
+@pytest.fixture
+def proxy_umgebung(monkeypatch):
+    """Nur die Umgebung zählt (unter Windows läse urllib sonst auch die Registry)."""
+    for name in PROXY_VARIABLEN:
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(urllib.request, "getproxies", urllib.request.getproxies_environment)
+    return monkeypatch
+
+
+def test_ohne_proxy(proxy_umgebung):
+    assert "https" not in rainbow.proxies()
+    assert rainbow.proxy_quelle() == "keiner"
+
+
+def test_nur_http_proxy_gilt_auch_fuer_https(proxy_umgebung):
+    proxy_umgebung.setenv("HTTP_PROXY", "http://proxy.beispiel.invalid:3128")
+    assert rainbow.proxies()["https"] == "http://proxy.beispiel.invalid:3128"
+    assert rainbow.proxy_quelle() == "HTTP-Proxy, auch für HTTPS"
+
+
+def test_https_proxy_hat_vorrang(proxy_umgebung):
+    proxy_umgebung.setenv("HTTP_PROXY", "http://alt.beispiel.invalid:3128")
+    proxy_umgebung.setenv("HTTPS_PROXY", "http://neu.beispiel.invalid:3128")
+    assert rainbow.proxies()["https"] == "http://neu.beispiel.invalid:3128"
+    assert rainbow.proxy_quelle() == "HTTPS-Proxy"
+
+
+def test_proxy_quelle_nennt_keine_zugangsdaten(proxy_umgebung):
+    proxy_umgebung.setenv("HTTPS_PROXY", "http://nutzer:geheim@proxy.beispiel.invalid:3128")
+    assert "geheim" not in rainbow.proxy_quelle()
 
 
 def test_netzsperre_greift():
