@@ -1,0 +1,229 @@
+# SPDX-License-Identifier: Apache-2.0
+# Pull Request: prüfen, Image bauen (ohne Push), SBOM, Schwachstellen-Scan.
+# Tag v*: zusätzlich Push nach ghcr.io mit SBOM- und Provenienz-Attestierung, SBOM-Dateien
+# vom gepushten Digest, Scan und GitHub-Release.
+# Alle Actions per Commit-SHA gepinnt; der Kommentar nennt die Version.
+name: CI
+
+on:
+  pull_request:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  UV_VERSION: "0.13.5"
+  IMAGE: ghcr.io/mvdb/southbyte-alertbridge
+  # Lauf scheitert ab dieser Schwere, sofern ein Fix verfügbar ist (Repo-Variable GRYPE_SCHWELLE).
+  GRYPE_SCHWELLE: ${{ vars.GRYPE_SCHWELLE || 'critical' }}
+
+jobs:
+  pruefen:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    outputs:
+      tests: ${{ steps.tests.outputs.zusammenfassung }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1c37ad07a6a961277cf70c0d37d6f313000f5884 # v10.3.0
+        with:
+          version: ${{ env.UV_VERSION }}
+      - name: Umgebung aus uv.lock (Python aus .python-version)
+        run: uv sync --frozen
+      - name: ruff check
+        run: uv run --frozen ruff check src tests werkzeuge
+      - name: ruff format --check
+        run: uv run --frozen ruff format --check src tests werkzeuge
+      - name: pytest
+        id: tests
+        run: |
+          set -o pipefail
+          uv run --frozen pytest -p no:cacheprovider -rs | tee pytest.txt
+          echo "zusammenfassung=$(tail -n 1 pytest.txt | tr -d '=' | xargs)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: pytest
+          path: pytest.txt
+
+  image:
+    needs: pruefen
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build-Argumente
+        id: args
+        run: bash .github/skripte/build-argumente.sh
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Image bauen (ohne Push)
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          push: false
+          provenance: false
+          sbom: false
+          tags: southbyte-alertbridge:ci
+          build-args: |
+            PYTHON_VERSION=${{ steps.args.outputs.python }}
+            VERSION=${{ steps.args.outputs.version }}
+            GIT_COMMIT=${{ steps.args.outputs.commit }}
+      - name: Kette bis /healthz, Nutzer, SIGTERM
+        run: bash .github/skripte/image-pruefen.sh southbyte-alertbridge:ci "v${{ steps.args.outputs.version }}+${{ steps.args.outputs.commit }}"
+      - name: SBOM (CycloneDX)
+        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        with:
+          image: southbyte-alertbridge:ci
+          format: cyclonedx-json
+          output-file: sbom.cdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - name: SBOM (SPDX)
+        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        with:
+          image: southbyte-alertbridge:ci
+          format: spdx-json
+          output-file: sbom.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - name: Grype-Bericht (alle Funde)
+        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        with:
+          sbom: sbom.cdx.json
+          fail-build: false
+          output-format: table
+          output-file: grype.txt
+      - name: Grype-Schwelle (nur Funde mit Fix)
+        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        with:
+          sbom: sbom.cdx.json
+          fail-build: true
+          only-fixed: true
+          severity-cutoff: ${{ env.GRYPE_SCHWELLE }}
+          output-format: json
+          output-file: grype-schwelle.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: image-pruefung
+          path: |
+            sbom.cdx.json
+            sbom.spdx.json
+            grype.txt
+            grype-schwelle.json
+          if-no-files-found: ignore
+
+  veroeffentlichen:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [pruefen, image]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build-Argumente und Tag prüfen
+        id: args
+        run: bash .github/skripte/build-argumente.sh "$GITHUB_REF_NAME"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f # v4.6.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Image bauen und pushen (mit SBOM- und Provenienz-Attestierung)
+        id: push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          push: true
+          sbom: true
+          provenance: mode=max
+          tags: ${{ env.IMAGE }}:${{ steps.args.outputs.image_tag }}
+          build-args: |
+            PYTHON_VERSION=${{ steps.args.outputs.python }}
+            VERSION=${{ steps.args.outputs.version }}
+            GIT_COMMIT=${{ steps.args.outputs.commit }}
+      - name: Attestierungen am Image nachweisen
+        env:
+          DIGEST: ${{ steps.push.outputs.digest }}
+        run: |
+          for art in SBOM Provenance; do
+            umfang=$(docker buildx imagetools inspect "$IMAGE@$DIGEST" --format "{{json .$art}}" | wc -c)
+            echo "$art-Attestierung: $umfang Bytes"
+            [ "$umfang" -gt 100 ] || { echo "::error::Keine $art-Attestierung am Image"; exit 1; }
+          done
+      - name: Gepushtes Image prüfen (Kette bis /healthz, Nutzer, SIGTERM)
+        id: pruefung
+        run: |
+          docker pull "$IMAGE@${{ steps.push.outputs.digest }}"
+          bash .github/skripte/image-pruefen.sh "$IMAGE@${{ steps.push.outputs.digest }}" "v${{ steps.args.outputs.version }}+${{ steps.args.outputs.commit }}"
+      - name: SBOM vom Digest (CycloneDX)
+        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        with:
+          image: ${{ env.IMAGE }}@${{ steps.push.outputs.digest }}
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ secrets.GITHUB_TOKEN }}
+          format: cyclonedx-json
+          output-file: sbom.cdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - name: SBOM vom Digest (SPDX)
+        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        with:
+          image: ${{ env.IMAGE }}@${{ steps.push.outputs.digest }}
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ secrets.GITHUB_TOKEN }}
+          format: spdx-json
+          output-file: sbom.spdx.json
+          upload-artifact: false
+          upload-release-assets: false
+      - name: Grype-Bericht (alle Funde)
+        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        with:
+          sbom: sbom.cdx.json
+          fail-build: false
+          output-format: table
+          output-file: grype.txt
+      - name: Grype-Schwelle (nur Funde mit Fix)
+        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        with:
+          sbom: sbom.cdx.json
+          fail-build: true
+          only-fixed: true
+          severity-cutoff: ${{ env.GRYPE_SCHWELLE }}
+          output-format: json
+          output-file: grype-schwelle.json
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: release-pruefung
+          path: |
+            sbom.cdx.json
+            sbom.spdx.json
+            grype.txt
+            grype-schwelle.json
+          if-no-files-found: ignore
+      - name: GitHub-Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          DIGEST: ${{ steps.push.outputs.digest }}
+          TESTS: ${{ needs.pruefen.outputs.tests }}
+          HEALTHZ: ${{ steps.pruefung.outputs.healthz }}
+          NUTZER: ${{ steps.pruefung.outputs.nutzer }}
+          GROESSE: ${{ steps.pruefung.outputs.groesse }}
+          VORAB: ${{ steps.args.outputs.vorab }}
+        run: bash .github/skripte/release-anlegen.sh
