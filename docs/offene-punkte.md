@@ -33,10 +33,8 @@ statt sie ungefragt zu bauen.
 7. **Gepinnte Actions aktuell halten.** Die Commit-SHAs in `.github/workflows/ci.yml`
    veralten. Vorschlag: Dependabot für `github-actions`, Updates frühestens 14 Tage nach
    dem Release übernehmen.
-8. **arm64.** Das Image wird nur für `linux/amd64` gebaut. Läuft der Zielcluster auf arm64,
-   `platforms` im Workflow erweitern; das Basis-Image unterstützt es.
 
 ## Bewusst nicht in v0.1.0
 
-9. **Image-Signatur** mit cosign.
-10. **Übergabe der SBOM** an Dependency-Track.
+8. **Image-Signatur** mit cosign.
+9. **Übergabe der SBOM** an Dependency-Track.
