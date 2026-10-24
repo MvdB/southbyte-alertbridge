@@ -85,6 +85,7 @@ Eigenschaften des Images:
 | Eigenschaft | Wert |
 |---|---|
 | Basis | `python:3.14.9-slim`, per Digest gepinnt |
+| Plattformen | `linux/amd64`, `linux/arm64` |
 | Zusätzlich installiert | nichts |
 | Größe entpackt (Dateisystem) | 130,8 MB; `docker image ls` zeigt 178 MB |
 | Download des Basis-Images (komprimiert, amd64) | 43,5 MB |
@@ -253,17 +254,19 @@ Anfragen.
 ## 11. CI und Release
 
 Der Workflow `.github/workflows/ci.yml` läuft bei jedem Pull Request und bei jedem Tag `v*`.
-Alle Actions sind per Commit-SHA gepinnt.
+Alle Actions sind per Commit-SHA gepinnt, das QEMU-Image per Digest. Das Image gibt es für
+`linux/amd64` und `linux/arm64`; arm64 wird in der CI unter QEMU gebaut und geprüft.
 
-- **Pull Request:** ruff, pytest, Image bauen ohne Push, danach die Kette bis `/healthz`
-  (`v<version>+<commit>`) prüfen, Nutzer 10001, nur Port 8080, SIGTERM. Zusätzlich SBOM
-  (CycloneDX und SPDX) und Grype-Scan; Berichte als Artefakte.
+- **Pull Request:** ruff, pytest. Je Plattform: Image bauen ohne Push, danach die Kette bis
+  `/healthz` (`v<version>+<commit>`) prüfen, Nutzer 10001, nur Port 8080, SIGTERM.
+  Zusätzlich SBOM (CycloneDX und SPDX) und Grype-Scan; Berichte als Artefakte.
 - **Tag:** Der Tag muss `v<VERSION>` lauten, für eine Vorabversion `v<VERSION>-rc.<n>`.
   Dann folgen:
-  1. Push nach `ghcr.io/mvdb/southbyte-alertbridge:<version>` mit SBOM- und
+  1. Multi-Arch-Push nach `ghcr.io/mvdb/southbyte-alertbridge:<version>` mit SBOM- und
      Provenienz-Attestierung.
-  2. Prüfung des gepushten Images, SBOM-Dateien vom Digest, erneuter Scan.
-  3. GitHub-Release mit Beleg, Pull-Befehl und beiden SBOM-Dateien.
+  2. Je Plattform: Prüfung des gepushten Images, SBOM-Dateien vom Digest, erneuter Scan.
+  3. GitHub-Release mit Beleg und Pull-Befehl. Assets: `sbom.cdx.json` und
+     `sbom.spdx.json` (amd64), `sbom-arm64.cdx.json` und `sbom-arm64.spdx.json`.
 - **Schwelle:** Der Lauf scheitert bei Funden ab `critical`, für die ein Fix verfügbar ist.
   Die Schwelle lässt sich über die Repo-Variable `GRYPE_SCHWELLE` ändern.
 

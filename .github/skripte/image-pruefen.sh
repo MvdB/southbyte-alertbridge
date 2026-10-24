@@ -29,7 +29,8 @@ groesse=$(docker image inspect -f '{{.Size}}' "$image" | awk '{printf "%.1f MB",
 docker run -d --name "$name" --read-only --cap-drop ALL --security-opt no-new-privileges \
   --env-file "$konfig" -p 127.0.0.1:18080:8080 "$image" > /dev/null
 healthz=""
-for _ in $(seq 1 50); do
+# Bis zu 30 s: Unter QEMU (arm64 auf amd64) startet Python deutlich langsamer.
+for _ in $(seq 1 150); do
   healthz=$(curl -fsS http://127.0.0.1:18080/healthz 2> /dev/null) && break
   sleep 0.2
 done
