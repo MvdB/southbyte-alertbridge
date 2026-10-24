@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: MIT
 """Der CI-Workflow pinnt jede Action und jedes Hilfs-Image und pusht nur im Tag-Job."""
 
 import re

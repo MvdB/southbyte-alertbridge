@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: MIT
 # Pull Request: prüfen, Image je Plattform bauen (ohne Push) und prüfen, SBOM, Schwachstellen-Scan.
 # Tag v*: zusätzlich Multi-Arch-Push nach ghcr.io mit SBOM- und Provenienz-Attestierung,
 # Nachweis je Plattform am gepushten Image (Prüfung, SBOM-Dateien, Scan) und GitHub-Release.

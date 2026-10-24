@@ -16,6 +16,7 @@ technischen Rainbow-Nutzers in diese Bubble.
 | Ausgaben je Alert | bis zu 5 Nachrichten zu höchstens 1000 Zeichen (einstellbar bis 4000) |
 | Dringlichkeit je Route | Standard, Information, Important, Emergency (Emergency nur mit gesonderter Rainbow-Lizenz) |
 | Antwortzeit-Grenze | 15 s je Alert, sonst `504` |
+| Gleichzeitige Webhooks | höchstens 32, darüber sofort `503` |
 | Body | höchstens 64 KiB |
 | Container | `linux/amd64` und `linux/arm64`; läuft als Nutzer 10001, nur Port 8080; 24 MiB Speicher nach Start und einer Anfrage |
 
@@ -55,6 +56,6 @@ Einzelheiten und Fehlerbilder stehen in [docs/betrieb.md](docs/betrieb.md). Welc
   Inhalte.
 
 Offene Punkte und bewusst nicht gebaute Erweiterungen:
-[docs/offene-punkte.md](docs/offene-punkte.md). Lizenz: Apache-2.0.
+[docs/offene-punkte.md](docs/offene-punkte.md). Lizenz: MIT.
 
 Built by [southbyte](https://southbyte.de).

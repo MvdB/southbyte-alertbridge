@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: MIT
 # Kustomize-Basis, bewusst ohne Namespace: Namespace, Image-Tag bzw. Digest und das Secret
 # setzt der Betrieb (siehe docs/betrieb.md). Labels stehen direkt in den Manifesten, weil
 # Kustomize-Label-Transformer auch die Absender-Selektoren der NetworkPolicy verändern würden.
@@ -11,4 +11,4 @@ resources:
 images:
   - name: southbyte-alertbridge
     newName: ghcr.io/mvdb/southbyte-alertbridge
-    newTag: 0.2.0
+    newTag: 0.3.0

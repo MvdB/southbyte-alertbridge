@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: MIT
 """Netzsperre für alle Tests: Kein Test erreicht etwas außer Loopback."""
 
 import ipaddress

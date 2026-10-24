@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: MIT
 # Nur Beispiel; gehört nicht zur Kustomize-Basis. Optional: Nicht geheime Werte können statt
 # im Secret hier stehen. Geheimnisse (App-Secret, Login, Passwort, BRIDGE_ROUTES mit den
 # Tokens, Proxy-URLs mit Zugangsdaten) gehören ins Secret. Bei gleichem Schlüssel gewinnt

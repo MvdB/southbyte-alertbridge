@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: MIT
 """Rainbow-S2S-Spike (Phase 0): beantwortet die Fragen 1–11 an der echten Plattform.
 
 Wegwerf-Werkzeug, nur Standardbibliothek. Zugangsdaten kommen ausschließlich aus

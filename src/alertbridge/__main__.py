@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: MIT
 """Start: Konfiguration prüfen, HTTP-Server starten, bei SIGTERM/SIGINT geordnet enden.
 
 Beim Start ruft die Bridge Rainbow nicht auf; der erste Login folgt mit der ersten Sendung.

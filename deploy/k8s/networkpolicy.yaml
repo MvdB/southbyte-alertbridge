@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: MIT
 # Eingehend nur Port 8080 von Absendern; ausgehend nur DNS und HTTPS.
 # Absender: Pod UND sein Namespace tragen das Label southbyte-alertbridge/absender: "true".
 # Verbindungen vom eigenen Knoten des Pods (z. B. Probes des Kubelets) erlaubt Kubernetes

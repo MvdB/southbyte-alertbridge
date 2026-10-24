@@ -1,4 +1,4 @@
-# SPDX-License-Identifier: Apache-2.0
+# SPDX-License-Identifier: MIT
 """Rainbow-Client: JWT-Login, Erneuern, Login-Sperre und eine gehaltene S2S-Verbindung.
 
 Ein Sendekanal je Prozess: Alle Sendungen laufen nacheinander unter einem Lock, über einen
