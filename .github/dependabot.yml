@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: MIT
+# Updates der gepinnten Actions (Commit-SHA mit Versionskommentar) als ein gemeinsamer PR.
+# cooldown: frühestens 14 Tage nach dem Release einer Action. Das Basis-Image und das
+# QEMU-Image prüft .github/workflows/basis-image.yml, weil die Dependabot-Doku Digests und
+# Build-Argumente in FROM nicht beschreibt.
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    cooldown:
+      default-days: 14
+    groups:
+      actions:
+        patterns:
+          - "*"
+    commit-message:
+      prefix: "Actions"

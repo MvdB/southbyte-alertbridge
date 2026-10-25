@@ -173,6 +173,24 @@ kubectl create secret generic southbyte-alertbridge --from-env-file=.env -n <nam
   Secret oder ConfigMap deshalb:
   `kubectl rollout restart deployment/southbyte-alertbridge -n <namespace>`.
 
+**Zugangsdaten wechseln** (Passwort des technischen Nutzers oder App-Secret): Abgelehnte
+Logins zählen bei Rainbow zur Kontosperre. Deshalb in dieser Reihenfolge, ohne Pause
+zwischen Schritt 2 und 3:
+1. `.env` bzw. Secret mit dem neuen Wert vorbereiten, noch nicht anwenden.
+2. In Rainbow das Passwort ändern bzw. im Rainbow-Hub das App-Secret erneuern.
+3. Neue Werte anwenden und die Bridge neu starten, wie oben unter „Konfiguration ändern“.
+4. Funktionstest (Abschnitt 5): `200`, im Log `angemeldet`.
+
+Zwischen Schritt 2 und 3 arbeitet die laufende Bridge mit ihrem JWT weiter und meldet sich
+erst neu an, wenn er abläuft oder Rainbow `401` antwortet. Ob Rainbow bestehende JWTs bei
+einem Passwortwechsel sofort ungültig macht, beschreibt die Rainbow-Doku nicht. Scheitern
+Logins, pausiert die Bridge nach 3 Ablehnungen 15 Minuten (`docs/rainbow-s2s.md`); aus
+eigenem Antrieb treibt sie das Konto also nicht in die Sperre.
+
+**Tokens wechseln** ohne Unterbrechung: das neue Token als zusätzliche Route zur selben
+Bubble eintragen (`<alt>=<bubbleId>,<neu>=<bubbleId>`), neu starten, den Absender umstellen,
+die alte Route entfernen und noch einmal neu starten.
+
 Beim Start ruft die Bridge Rainbow nicht auf; der erste Login folgt mit der ersten Sendung.
 `/healthz` prüft nur, ob der Prozess antwortet. Bei `SIGTERM` nimmt die Bridge keine neuen
 Anfragen mehr an, lässt laufende Sendungen bis zu 10 s fertig laufen und endet mit Exit-Code
@@ -288,6 +306,31 @@ Zusatzfelder.
 | `Konfiguration ungültig` | Liste der Fehler beim Start |
 | `Signal empfangen`, `beendet` | geordnetes Ende |
 
+**Überwachung:** `/healthz` zeigt nur, dass der Prozess antwortet. Fällt der Weg nach
+Rainbow aus, läuft die Bridge weiter und antwortet dem Absender mit `502`, `503` oder
+`504`; ob der Absender das meldet, hängt vom Absender ab. Ursachen sind etwa ein
+geändertes Passwort, eine Login-Sperre, eine entzogene Mitgliedschaft oder ein nicht
+erreichbares Rainbow. Einen eigenen Ausfall kann die Bridge nicht über sich selbst melden.
+Die Überwachung braucht deshalb einen zweiten Weg:
+- **Lebenszeichen:** Ein Absender schickt regelmäßig eine Meldung, z. B. einen
+  Tagesbericht. Bleibt sie in der Bubble aus, ist der Weg gestört.
+- **Alarm aus dem Log** über das vorhandene Monitoring, mit einem anderen Kanal als Rainbow
+  (z. B. E-Mail):
+
+| Ereignis | Bedingung | Bedeutung |
+|---|---|---|
+| `Login abgelehnt` (`stufe` `ERROR`) | jedes Auftreten | Zugangsdaten falsch oder geändert; Sperre droht |
+| `Webhook` (`stufe` `ERROR`) | `status` ab 500 | Alert nicht zugestellt; `fehler` nennt den Grund |
+| `abgewiesen` mit `grund: ausgelastet` | gehäuft | mehr als 32 Webhooks gleichzeitig |
+| `Verbindung gestört, baue sie neu auf` | gehäuft | Rainbow-Verbindung instabil |
+| `Verbindung aufgebaut` | `verbindungen` über 1 | weitere S2S-Verbindung des Nutzers |
+
+Die ersten beiden Zeilen erfasst ein Filter auf die Stufe, mit Docker z. B.:
+
+```bash
+docker logs --since 24h alertbridge 2>&1 | grep '"stufe": "ERROR"'
+```
+
 ## 9. Fehlerbilder
 
 | Bild | Ursache | Abhilfe |
@@ -351,6 +394,19 @@ annotierten Tag pushen. Die Tag-Nachricht wird zum Abschnitt „Änderungen“ i
 git tag -a v0.1.0 -m "Was sich ändert"
 git push origin v0.1.0
 ```
+
+**Aktualisierung der Pins:**
+- **Actions:** Dependabot (`.github/dependabot.yml`) prüft wöchentlich und öffnet einen
+  gemeinsamen PR, frühestens 14 Tage nach dem Release einer Action. Die CI läuft darauf
+  wie auf jedem PR. Die Änderung betrifft nur die CI; das nächste Release nimmt sie mit.
+- **Basis-Image und QEMU-Image:** `.github/workflows/basis-image.yml` vergleicht montags
+  (und auf Knopfdruck über „Run workflow“) die gepinnten Digests mit Docker Hub. Weicht
+  einer ab, legt der Job ein Issue an oder ergänzt das offene. Ein Issue statt eines PR,
+  weil laut GitHub-Doku Ereignisse aus dem `GITHUB_TOKEN` keine Workflow-Läufe auslösen;
+  ein solcher PR bliebe ohne Checks am Ruleset hängen.
+- **Übernehmen:** Digest im `Dockerfile` bzw. `BINFMT` in `ci.yml` ersetzen, Version an der
+  dritten Stelle erhöhen, PR. Nach dem Merge Tag und Release; erst dann enthält das Image
+  die Sicherheitsupdates des Basis-Images.
 
 Die Attestierungen am Image ansehen:
 
