@@ -30,14 +30,15 @@ statt sie ungefragt zu bauen.
 
 ## Vorschläge, nicht gebaut
 
-7. **Gepinnte Actions aktuell halten.** Die Commit-SHAs in `.github/workflows/ci.yml`
-   veralten. Vorschlag: Dependabot für `github-actions`, Updates frühestens 14 Tage nach
-   dem Release übernehmen.
-8. **Image-Signatur** mit cosign. Die schlüssellose Signatur trägt jede Signatur in das
+7. **Image-Signatur** mit cosign. Die schlüssellose Signatur trägt jede Signatur in das
    öffentliche Transparenzlog von Sigstore ein, samt Repo-Name und Commit; deshalb erst
    sinnvoll, wenn das Repo öffentlich ist.
+8. **Zugangsdaten aus Dateien** (z. B. `RAINBOW_PASSWORD_FILE`) statt aus der Umgebung.
+   Unter Docker landen Werte aus `--env-file` in der Container-Konfiguration und sind für
+   jeden mit Zugriff auf den Docker-Socket per `docker inspect` lesbar; in Kubernetes ist
+   der Gewinn gegenüber `envFrom` aus einem Secret klein. Noch zu besprechen.
 
 ## Bewusst nicht enthalten
 
-9. **Übergabe der SBOM** an Dependency-Track aus der CI. Die SBOM-Dateien hängen an jedem
-   Release; wer sie in Dependency-Track braucht, lädt sie von dort hoch.
+9. **Auswertung der SBOM**, etwa in Dependency-Track. Die Bridge liefert die SBOM-Dateien
+   an jedem Release; die Auswertung liegt beim Betreiber.
