@@ -32,7 +32,8 @@ spec:
             - name: http
               containerPort: 8080
               protocol: TCP
-          # Nicht geheime Werte optional aus der ConfigMap, Geheimnisse aus dem Secret. Bei
+          # Optional aus der ConfigMap nur Werte, die weder geheim sind noch das Ziel der
+          # Zugangsdaten bestimmen; alles andere aus dem Secret (docs/betrieb.md). Bei
           # gleichem Schlüssel gewinnt die letzte Quelle, also das Secret. BRIDGE_PORT muss zu
           # containerPort passen; der Standard 8080 passt zu Probes und Service.
           envFrom:

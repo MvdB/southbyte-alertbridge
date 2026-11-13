@@ -18,8 +18,7 @@ MAX_ZEICHEN_GRENZEN = (100, 4000)
 TOKEN_MIN_LAENGE = 20
 LOG_STUFEN = ("DEBUG", "INFO", "WARNING", "ERROR")
 # Dringlichkeit je Route, benannt wie in der englischen Rainbow-Oberfläche (deutsch: Standard,
-# Information, Wichtig, Notfall); die Umsetzung steht in rainbow.py. „emergency“ erfordert
-# nach aktuellem Stand eine gesonderte Rainbow-Lizenz.
+# Information, Wichtig, Notfall); die Umsetzung steht in rainbow.py.
 DRINGLICHKEITEN = ("standard", "information", "important", "emergency")
 
 _HOST = re.compile(r"[A-Za-z0-9.-]+(:[0-9]{1,5})?")

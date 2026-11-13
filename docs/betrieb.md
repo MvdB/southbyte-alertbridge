@@ -42,7 +42,7 @@ gesammelt, nur mit Variablennamen, und endet mit Exit-Code 2.
 | `RAINBOW_LOGIN`, `RAINBOW_PASSWORD` | ja | technischer Nutzer |
 | `BRIDGE_ROUTES` | ja | `token1=bubbleId1,token2=bubbleId2:important`; Token mindestens 20 Zeichen aus `A–Z a–z 0–9 _ -`; Dringlichkeit je Route optional (siehe unten) |
 | `BRIDGE_PORT` | nein | Standard `8080`; muss zu `containerPort` im Deployment passen (dort 8080) |
-| `BRIDGE_MAX_CHARS` | nein | Standard `1000`, höchstens `4000`; Werte über 1000 nur nach Absprache mit ALE |
+| `BRIDGE_MAX_CHARS` | nein | Standard `1000`, höchstens `4000` |
 | `BRIDGE_LANG` | nein | Standard `de` |
 | `LOG_LEVEL` | nein | Standard `INFO` |
 | `GIT_COMMIT` | nein | setzt der Image-Bau; erscheint als `v<version>+<commit>` |
@@ -58,7 +58,7 @@ Rainbow-Oberfläche.
 | `standard` (oder ohne Angabe) | Standard / Standard | normale Nachricht |
 | `information` | Information / Information | |
 | `important` | Important / Wichtig | |
-| `emergency` | Emergency / Notfall | erfordert nach aktuellem Stand eine gesonderte Rainbow-Lizenz; ohne sie erscheint die Nachricht als normale |
+| `emergency` | Emergency / Notfall | Darstellung als Notfall noch nicht geprüft (`docs/offene-punkte.md`) |
 
 Dieselbe Bubble kann über mehrere Tokens mit verschiedenen Stufen erreicht werden, z. B.
 `token-a=<bubbleId>,token-b=<bubbleId>:important`. Der Absender wählt die Stufe dann über
@@ -146,8 +146,14 @@ Schlüssel gewinnt laut Kubernetes die letzte Quelle, also das Secret.
 
 | Ablage | Variablen |
 |---|---|
-| ConfigMap (optional) | `RAINBOW_HOST`, `RAINBOW_APP_ID`, `BRIDGE_PORT`, `BRIDGE_LANG`, `BRIDGE_MAX_CHARS`, `LOG_LEVEL`, `NO_PROXY`, Proxy-URLs ohne Zugangsdaten |
-| Secret | `RAINBOW_APP_SECRET`, `RAINBOW_LOGIN`, `RAINBOW_PASSWORD`, `BRIDGE_ROUTES` (die Tokens), Proxy-URLs mit Zugangsdaten |
+| ConfigMap (optional) | `RAINBOW_APP_ID`, `BRIDGE_PORT`, `BRIDGE_LANG`, `BRIDGE_MAX_CHARS`, `LOG_LEVEL` |
+| Secret | `RAINBOW_HOST`, `RAINBOW_APP_SECRET`, `RAINBOW_LOGIN`, `RAINBOW_PASSWORD`, `BRIDGE_ROUTES` (die Tokens), `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY`, `SSL_CERT_FILE` |
+
+`RAINBOW_HOST`, die Proxy-Variablen und `SSL_CERT_FILE` bestimmen, wohin Login und Passwort
+gehen. Sie stehen deshalb im Secret, auch ohne Zugangsdaten in der URL: Wer sie ändern
+kann, kann die Zugangsdaten an einen eigenen Host umleiten. Aus demselben Grund darf die
+ConfigMap nur ändern, wer auch das Secret lesen darf: Über sie lässt sich jede
+Umgebungsvariable setzen, die nicht im Secret steht, etwa ein Proxy.
 
 ```bash
 kubectl create configmap southbyte-alertbridge --from-env-file=konfig.env -n <namespace>
@@ -182,9 +188,7 @@ zwischen Schritt 2 und 3:
 4. Funktionstest (Abschnitt 5): `200`, im Log `angemeldet`.
 
 Zwischen Schritt 2 und 3 arbeitet die laufende Bridge mit ihrem JWT weiter und meldet sich
-erst neu an, wenn er abläuft oder Rainbow `401` antwortet. Ob Rainbow bestehende JWTs bei
-einem Passwortwechsel sofort ungültig macht, beschreibt die Rainbow-Doku nicht. Scheitern
-Logins, pausiert die Bridge nach 3 Ablehnungen 15 Minuten (`docs/rainbow-s2s.md`); aus
+erst neu an, wenn er abläuft oder Rainbow `401` antwortet. Scheitern Logins, pausiert die Bridge nach 3 Ablehnungen 15 Minuten (`docs/rainbow-s2s.md`); aus
 eigenem Antrieb treibt sie das Konto also nicht in die Sperre.
 
 **Tokens wechseln** ohne Unterbrechung: das neue Token als zusätzliche Route zur selben
@@ -226,6 +230,7 @@ Antworten der Bridge:
 | Rainbow-Fehler | `502` |
 | Login-Sperre, Ratenlimit oder mehr als 32 Webhooks gleichzeitig | `503` |
 | Zeitüberschreitung | `504` |
+| mehr als 64 offene Verbindungen, oder Kopf und Body nicht binnen 15 s angekommen | Verbindung wird ohne Antwort geschlossen |
 
 Die Bridge speichert keine Alerts zwischen. Treffen mehrere Webhooks gleichzeitig ein,
 sendet sie sie nacheinander über eine Anmeldung und eine Rainbow-Verbindung. Jeder Webhook
@@ -273,10 +278,11 @@ curl -X POST "http://southbyte-alertbridge.<namespace>.svc.cluster.local:8080/ho
   diesen auch für HTTPS (Python selbst täte das nicht). `NO_PROXY` gilt wie üblich, und
   kleingeschriebene Varianten haben Vorrang, wenn beide gesetzt sind und sich
   widersprechen. Das Start-Log nennt im Feld `proxy`, welcher Proxy gilt, nie die URL.
-  Proxy-URLs mit Zugangsdaten gehören ins Secret. In der NetworkPolicy statt „443 überall“
-  den auskommentierten Proxy-Block verwenden.
-- **TLS-Inspektion:** das CA-Bundle als ConfigMap einhängen und `SSL_CERT_FILE` darauf
-  zeigen lassen.
+  Die Proxy-Variablen gehören ins Secret (Abschnitt 4). In der NetworkPolicy statt „443
+  überall“ den auskommentierten Proxy-Block verwenden.
+- **TLS-Inspektion:** das CA-Bundle einhängen und `SSL_CERT_FILE` (im Secret) darauf zeigen
+  lassen. Wer das Bundle ändern darf, kann die Verbindung zu Rainbow mitlesen; es gehört
+  deshalb in ein Secret oder in eine ConfigMap mit denselben Rechten (Abschnitt 4).
 - Die Bridge folgt keinen HTTP-Weiterleitungen, damit Auth-Header nicht an ein anderes Ziel
   gehen.
 
@@ -287,7 +293,9 @@ Alert-Texte verlassen die eigene Infrastruktur und landen in der Rainbow-Cloud.
   Meldungsarten senden.
 - Die Bridge selbst loggt keine Inhalte, Tokens, Passwörter oder Bubble-IDs. Im Log stehen
   nur Route-Nummer, Länge, Anzahl Stücke, Status, Dauer und die Rainbow-Nachrichten-IDs,
-  beim Verbindungsaufbau zusätzlich die Anzahl der S2S-Verbindungen des Nutzers.
+  beim Verbindungsaufbau zusätzlich die Anzahl der S2S-Verbindungen des Nutzers. Von
+  weiteren Feldern der Nutzlast nennt das Log nur bekannte Slack-Feldnamen wie `blocks`;
+  andere zählt es nur.
 
 ## 8. Logs
 
@@ -300,8 +308,8 @@ Zusatzfelder.
 | `angemeldet`, `JWT erneuert` | Login bzw. Erneuern erfolgreich, `gueltig_min` |
 | `Verbindung aufgebaut` | Rainbow-Verbindung steht; `verbindungen` = Anzahl der S2S-Verbindungen des Nutzers (erwartet 1) |
 | `Verbindung gestört, baue sie neu auf` | `schritt`, `rainbow_status`, `rainbow_code` des Fehlers vor dem Neuaufbau |
-| `Webhook` | eine Sendung: `route` (Position in `BRIDGE_ROUTES`), `dringlichkeit`, `zeichen`, `stuecke`, `nachrichten`, `status`, `dauer_ms`; bei Fehlern `fehler`, `gesendet` (z. B. `1/3`), `rainbow_status`, `rainbow_code` |
-| `abgewiesen` | unbekanntes Token oder unbekannter Pfad (`404`); mit `grund: ausgelastet` und `route` mehr als 32 Webhooks gleichzeitig (`503`) |
+| `Webhook` | eine Sendung: `route` (Position in `BRIDGE_ROUTES`), `dringlichkeit`, `zeichen`, `stuecke`, `nachrichten`, `status`, `dauer_ms`; bei Fehlern `fehler`, `gesendet` (z. B. `1/3`), `rainbow_status`, `rainbow_code`; falls vorhanden `ignoriert` (bekannte Slack-Felder, die die Bridge nicht auswertet) und `unbekannte_felder` (Anzahl) |
+| `abgewiesen` | unbekanntes Token oder unbekannter Pfad (`404`); mit `grund: ausgelastet` und `route` mehr als 32 Webhooks gleichzeitig (`503`); mit `grund: verbindungen` und `anzahl` Verbindungen über der Grenze von 64, höchstens eine Zeile je Minute |
 | `Login abgelehnt` | `rainbow_code`, `fehlversuche`, `sperre_s` |
 | `Konfiguration ungültig` | Liste der Fehler beim Start |
 | `Signal empfangen`, `beendet` | geordnetes Ende |
@@ -322,6 +330,7 @@ Die Überwachung braucht deshalb einen zweiten Weg:
 | `Login abgelehnt` (`stufe` `ERROR`) | jedes Auftreten | Zugangsdaten falsch oder geändert; Sperre droht |
 | `Webhook` (`stufe` `ERROR`) | `status` ab 500 | Alert nicht zugestellt; `fehler` nennt den Grund |
 | `abgewiesen` mit `grund: ausgelastet` | gehäuft | mehr als 32 Webhooks gleichzeitig |
+| `abgewiesen` mit `grund: verbindungen` | jedes Auftreten | mehr als 64 offene Verbindungen; ein Absender hängt oder jemand hält Verbindungen offen |
 | `Verbindung gestört, baue sie neu auf` | gehäuft | Rainbow-Verbindung instabil |
 | `Verbindung aufgebaut` | `verbindungen` über 1 | weitere S2S-Verbindung des Nutzers |
 
@@ -348,7 +357,7 @@ docker logs --since 24h alertbridge 2>&1 | grep '"stufe": "ERROR"'
 | `504` | Sendung dauerte über 15 s, Wartezeit auf den Sendekanal eingerechnet | Netzweg und Proxy prüfen; bei sehr vielen gleichzeitigen Alerts die Menge im Absender senken |
 | Log nennt `gesendet: 1/3` | späteres Stück auch nach Neuaufbau gescheitert, frühere sind in der Bubble | Ursache wie oben |
 | `Verbindung aufgebaut` mit `verbindungen` über 1 | weitere S2S-Verbindungen des Nutzers, z. B. eine zweite Instanz der Bridge | nur eine Instanz je Nutzer betreiben; Bestand mit `python werkzeuge/rainbow_spike.py --verbindungen` ansehen |
-| Rainbow-Client eines Menschen wird abgemeldet | Bridge und Client teilen sich denselben Rainbow-Nutzer | eigenen technischen Nutzer für die Bridge verwenden, nur eine Instanz |
+| Verbindung wird ohne Antwort geschlossen | mehr als 64 offene Verbindungen (Log `abgewiesen`, `grund: verbindungen`) oder Kopf und Body nicht binnen 15 s angekommen | Absender und Netzweg prüfen; wer hält Verbindungen offen? |
 
 ## 10. Warum keine Webframework-Abhängigkeit
 
@@ -358,12 +367,18 @@ Schwachstellen nachgezogen werden müssten.
 
 `http.server` ist laut Python-Doku nicht für den Produktivbetrieb empfohlen. Die Bridge
 gleicht das so aus:
-- **Eingang:** Socket-Timeout 10 s; Body höchstens 64 KiB (sonst `413`); nur `GET /healthz`
-  und `POST /hooks/<token>`; nur `application/json`; höchstens 32 Webhooks gleichzeitig
-  (sonst `503`).
+- **Verbindungen:** höchstens 64 offen, jede mit eigenem Thread. Die Grenze greift vor dem
+  Lesen der Anfrage, also auch ohne Token und auch für `/healthz`; darüber wird die
+  Verbindung sofort geschlossen.
+- **Eingang:** Pausen höchstens 10 s, Kopf und Body zusammen höchstens 15 s; Body höchstens
+  64 KiB (sonst `413`); nur `GET /healthz` und `POST /hooks/<token>`; nur
+  `application/json`; höchstens 32 Webhooks gleichzeitig (sonst `503`). Einzelne
+  Unicode-Surrogate im Text (z. B. `\ud800`) ersetzt die Bridge durch `�`, damit der Alert
+  trotzdem ankommt.
 - **Antworten:** keine Datei-Ausgabe; Antworten enthalten nie Teile der Anfrage; ungelesene
-  Bodies werden vor dem Schließen verworfen, damit Absender den Statuscode sehen.
-- **Log:** kein Zugriffslog mit Token im Pfad.
+  Bodies werden vor dem Schließen verworfen, damit Absender den Statuscode sehen – mit
+  gültigem Token bis 1 MiB, sonst bis 64 KiB.
+- **Log:** kein Zugriffslog mit Token im Pfad; aus der Nutzlast nur bekannte Slack-Feldnamen.
 
 Sie läuft nur clusterintern hinter der NetworkPolicy und bekommt Alert-Verkehr, also wenige
 Anfragen.

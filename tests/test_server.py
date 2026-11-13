@@ -6,6 +6,7 @@ import json
 import logging
 import socket
 import threading
+import time
 
 import pytest
 from testdaten import BUBBLE_A, BUBBLE_B, ENV, TOKEN_A, TOKEN_B
@@ -151,9 +152,23 @@ def test_nur_anhaenge(bridge, sender):
 
 
 def test_zusaetzliche_slack_felder_werden_ignoriert(bridge, sender, protokoll):
-    nutzlast = {"text": "x", "blocks": [{"type": "section"}], "username": "u", "channel": "#c"}
+    nutzlast = {
+        "text": "x",
+        "blocks": [{"type": "section"}],
+        "username": "u",
+        "channel": "#c",
+        "Feld_MARKE4711": 1,
+    }
     assert hook(bridge, nutzlast) == (200, "ok")
-    assert webhook_felder(protokoll)[0]["ignoriert"] == ["blocks", "channel", "username"]
+    felder = webhook_felder(protokoll)[0]
+    assert felder["ignoriert"] == ["blocks", "channel", "username"]
+    assert felder["unbekannte_felder"] == 1
+    assert "MARKE4711" not in json.dumps(felder)
+
+
+def test_einzelnes_surrogat_kommt_ersetzt_an(bridge, sender):
+    assert hook(bridge, b'{"text": "Alarm \\ud800 Ende"}') == (200, "ok")
+    assert sender.aufrufe[0][1] == [("Alarm � Ende", "Alarm � Ende")]
 
 
 def test_content_type_mit_zeichensatz(bridge):
@@ -261,6 +276,100 @@ def test_langsamer_absender_408(bridge, monkeypatch):
         'Content-Length: 100\r\n\r\n{"text":'.encode(),
     )
     assert antwort.startswith(b"HTTP/1.0 408 ")
+
+
+def geschlossen(sock: socket.socket) -> bool:
+    """Die Gegenseite hat die Verbindung ohne Antwort geschlossen."""
+    try:
+        return sock.recv(4096) == b""
+    except ConnectionResetError, ConnectionAbortedError:
+        return True
+
+
+def test_lesefrist_gilt_auch_fuer_einen_tropfenden_body(bridge, monkeypatch):
+    # Jede Pause bleibt weit unter dem Socket-Timeout; erst die Gesamtfrist greift.
+    monkeypatch.setattr(server, "LESEFRIST_S", 0.5)
+    beginn = time.monotonic()
+    with socket.create_connection(("127.0.0.1", bridge.server_port), timeout=5) as s:
+        s.sendall(
+            f"POST /hooks/{TOKEN_A} HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"
+            'Content-Length: 100\r\n\r\n{"te'.encode()
+        )
+        time.sleep(0.3)
+        s.sendall(b'xt": "')
+        antwort = s.recv(4096)
+    assert antwort.startswith(b"HTTP/1.0 408 ")
+    assert time.monotonic() - beginn < 3
+
+
+def test_lesefrist_trennt_tropfenden_kopf_ohne_token(bridge, monkeypatch, sender):
+    monkeypatch.setattr(server, "LESEFRIST_S", 0.5)
+    beginn = time.monotonic()
+    with socket.create_connection(("127.0.0.1", bridge.server_port), timeout=5) as s:
+        try:
+            for zeichen in b"GET /healthz HTTP/1.1\r\nX-Lang: " + b"x" * 200:
+                s.sendall(bytes([zeichen]))
+                time.sleep(0.02)
+        except ConnectionResetError, ConnectionAbortedError, BrokenPipeError:
+            pass
+        assert geschlossen(s)
+    assert time.monotonic() - beginn < 3
+    assert sender.aufrufe == []
+
+
+def test_ohne_token_wartet_die_bridge_nicht_auf_den_body(bridge):
+    # Mit gültigem Token würde sie bis 1 MiB lesen, damit der Absender den Status sieht.
+    beginn = time.monotonic()
+    antwort = roh(bridge, b"POST /sonstwo HTTP/1.1\r\nHost: x\r\nContent-Length: 1000000\r\n\r\n")
+    assert antwort.startswith(b"HTTP/1.0 404 ")
+    assert time.monotonic() - beginn < 3
+
+
+@pytest.fixture
+def eng(konfig, sender, monkeypatch):
+    """Bridge mit Platz für nur zwei offene Verbindungen."""
+    monkeypatch.setattr(server, "MAX_VERBINDUNGEN", 2)
+    bridge = BridgeServer(("127.0.0.1", 0), konfig, sender)
+    threading.Thread(target=bridge.serve_forever, args=(0.05,), daemon=True).start()
+    yield bridge
+    bridge.shutdown()
+    bridge.server_close()
+
+
+def test_ueber_der_verbindungsgrenze_sofort_geschlossen(eng, protokoll):
+    adresse = ("127.0.0.1", eng.server_port)
+    # Zwei Verbindungen ohne Anfrage belegen beide Plätze; die Bridge nimmt der Reihe nach an.
+    offen = [socket.create_connection(adresse, timeout=5) for _ in range(2)]
+    try:
+        with socket.create_connection(adresse, timeout=2) as dritte:
+            assert geschlossen(dritte)
+    finally:
+        for s in offen:
+            s.close()
+
+    frist = time.monotonic() + 5
+    while True:
+        try:
+            if anfrage(eng, "GET", "/healthz")[0] == 200:
+                break
+        except OSError, http.client.HTTPException:
+            pass
+        assert time.monotonic() < frist, "Plätze werden nicht wieder frei"
+        time.sleep(0.05)
+    abgewiesen = [r.felder for r in protokoll.records if r.getMessage() == "abgewiesen"]
+    assert {"grund": "verbindungen", "anzahl": 1} in abgewiesen
+
+
+def test_abgewiesene_verbindungen_hoechstens_eine_zeile_je_abstand(bridge, protokoll, monkeypatch):
+    for _ in range(3):
+        bridge._abweisung_melden()
+    monkeypatch.setattr(server, "MELDEABSTAND_S", 0)
+    bridge._abweisung_melden()
+    abgewiesen = [r.felder for r in protokoll.records if r.getMessage() == "abgewiesen"]
+    assert abgewiesen == [
+        {"grund": "verbindungen", "anzahl": 1},
+        {"grund": "verbindungen", "anzahl": 3},
+    ]
 
 
 @pytest.mark.parametrize(

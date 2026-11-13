@@ -11,8 +11,7 @@ Pro Lauf gibt es höchstens einen Login-Versuch (Kontosperre nach 5 Fehlversuche
 
 Quellen für Endpunkte und Felder: REST-Doku auf developers.openrainbow.com (Authentication
 Portal, Enduser Portal) und für S2S (UCS) die Doku des ALE-Starterkits
-rainbow-s2s-starterkit-nodejs 1.0.1-alpha-002 – eine aktuelle S2S-Spezifikation ist dort
-nicht veröffentlicht. Abweichungen davon prüft der Spike nur, wo der Auftrag es verlangt.
+rainbow-s2s-starterkit-nodejs 1.0.1-alpha-002.
 
 Aufruf aus dem Projektverzeichnis:
 
@@ -66,7 +65,7 @@ WIEDERHOLUNGEN = 20
 LAENGEN = (1500, 4000, 10000)
 LEBENSDAUER_MIN = (30, 60)
 # Werte laut Doku des Rainbow-Node-SDK (ImsService, Parameter urgency): 'high' urgent,
-# 'middle' important, 'low' information, 'std' standard. Für S2S-REST nicht dokumentiert.
+# 'middle' important, 'low' information, 'std' standard.
 DRINGLICHKEITEN = ("std", "low", "middle", "high")
 DRINGLICHKEIT_ABSTAND_S = 5
 STANDARD_FRAGEN = "1-7,9-11"
@@ -121,8 +120,9 @@ PROBE_KLARTEXT = (
 # Feldnamen, deren Werte nie ins Protokoll gelangen bzw. durch Aliase ersetzt werden.
 _GEHEIM_FELD = re.compile(r"token|key|secret|passw|pwd|hash|auth|jwt|credential|challenge", re.I)
 _ID_FELD = re.compile(r"^(id|peer)$|^jid|Id$|_id$|Jid$")
-# Herkunftsdaten (z. B. clientMetadata der API-Keys) samt Unterstruktur weglassen, auch Zahlen.
-_HERKUNFT_FELD = re.compile(r"geoloc|latitude|longitude|ipAddress|userAgent|clientMetadata", re.I)
+# Herkunfts- und Metadaten (Geodaten, Adressen, User-Agent) samt Unterstruktur weglassen,
+# auch Zahlen.
+_HERKUNFT_FELD = re.compile(r"geoloc|latitude|longitude|ipAddress|userAgent|metadata", re.I)
 # Nur diese Textfelder erscheinen im Klartext; alle anderen als <text:Länge>.
 _KLAR_FELD = re.compile(
     r"^(status|state|env|type|role|privilege|lang|scope|isActive|resource|urgency"
@@ -305,6 +305,14 @@ class Protokoll:
         return pfad
 
 
+class KeineWeiterleitung(urllib.request.HTTPRedirectHandler):
+    """Weiterleitungen nicht folgen: urllib nähme sonst alle Header mit, auch Authorization,
+    x-rainbow-api-key und x-rainbow-app-auth, zu jedem Ziel. Die 3xx-Antwort wird zum Befund."""
+
+    def redirect_request(self, *args, **kwargs):
+        return None
+
+
 class Rainbow:
     """Minimaler HTTPS-Client für die vom Spike benötigten Rainbow-Endpunkte."""
 
@@ -318,7 +326,9 @@ class Rainbow:
         self.s2s_auth = "jwt"
         self.frage = "-"
         kontext = ssl.create_default_context()
-        self._oeffner = urllib.request.build_opener(urllib.request.HTTPSHandler(context=kontext))
+        self._oeffner = urllib.request.build_opener(
+            urllib.request.HTTPSHandler(context=kontext), KeineWeiterleitung
+        )
 
     def app_auth(self, zusatz: str, *, gross: bool = True) -> str:
         """x-rainbow-app-auth: Basic base64("<appId>:" + sha256_hex(appSecret + zusatz)).
@@ -449,7 +459,7 @@ class Spike:
             self.p.alias(self.bubble, "bubble", "test")
         if self.fremd:
             self.p.alias(self.fremd, "bubble", "fremd")
-        # Feldname so, wie die API ihn erwartet (wie in der Bridge).
+        # Wie in der Bridge.
         self.callback_feld: str | None = "callback_url"
         self.letzte_verbindung: Aufruf | None = None
         self.nutzer_id: str | None = None

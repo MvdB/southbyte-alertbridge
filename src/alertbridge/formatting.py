@@ -26,24 +26,43 @@ _MD_AUTOLINK = re.compile(r"<((?:https?://|mailto:)[^<>\s]+)>")
 _MD_CODEBLOCK = re.compile(r"```[^\n`]*\n?(.*?)```", re.S)
 _MD_CODE = re.compile(r"`([^`\n]*)`")
 
-# Bekannte Felder einer Slack-Nutzlast, die die Bridge bewusst nicht auswertet.
 TEXTFELDER = ("text", "attachments")
+# Felder einer Slack-Nutzlast, die die Bridge kennt, aber nicht auswertet. Nur diese Namen
+# erscheinen im Log; andere Schlüssel stammen frei vom Absender und werden nur gezählt.
+SLACK_FELDER = frozenset(
+    {
+        "blocks",
+        "channel",
+        "icon_emoji",
+        "icon_url",
+        "mrkdwn",
+        "thread_ts",
+        "unfurl_links",
+        "unfurl_media",
+        "username",
+    }
+)
+# Einzelne UTF-16-Surrogate (aus JSON-Escapes wie \ud800) lassen sich nicht als UTF-8
+# senden. Sie werden durch das Ersatzzeichen ersetzt, damit der Alert trotzdem ankommt.
+_SURROGAT = re.compile("[\ud800-\udfff]")
 
 
-def text_aus_nutzlast(nutzlast: object) -> tuple[str | None, list[str]]:
-    """Liefert den zu sendenden Text und die Namen der ignorierten Felder.
+def text_aus_nutzlast(nutzlast: object) -> tuple[str | None, list[str], int]:
+    """Liefert den zu sendenden Text, die bekannten ignorierten Felder und die Anzahl
+    unbekannter Felder.
 
     ``text`` hat Vorrang; fehlt es, gilt je Anhang ``fallback``, ersatzweise ``title`` und
     ``text``. ``None`` heißt: nichts Verwertbares (→ 400).
     """
     if not isinstance(nutzlast, dict):
-        return None, []
-    ignoriert = sorted(str(k) for k in nutzlast if k not in TEXTFELDER)
+        return None, [], 0
+    ignoriert = sorted(str(k) for k in nutzlast if k in SLACK_FELDER)
+    unbekannt = sum(1 for k in nutzlast if k not in SLACK_FELDER and k not in TEXTFELDER)
     text = nutzlast.get("text")
     if isinstance(text, str) and text.strip():
         if "attachments" in nutzlast:
             ignoriert = sorted([*ignoriert, "attachments"])
-        return text.strip(), ignoriert
+        return _ohne_surrogate(text.strip()), ignoriert, unbekannt
     teile: list[str] = []
     anhaenge = nutzlast.get("attachments")
     for anhang in anhaenge if isinstance(anhaenge, list) else []:
@@ -58,11 +77,15 @@ def text_aus_nutzlast(nutzlast: object) -> tuple[str | None, list[str]]:
         titel_und_text = "\n".join(t for t in (titel, inhalt) if t)
         if titel_und_text:
             teile.append(titel_und_text)
-    return ("\n\n".join(teile) or None), ignoriert
+    return (_ohne_surrogate("\n\n".join(teile)) or None), ignoriert, unbekannt
 
 
 def _text(wert: object) -> str:
     return wert.strip() if isinstance(wert, str) else ""
+
+
+def _ohne_surrogate(text: str) -> str:
+    return _SURROGAT.sub("\N{REPLACEMENT CHARACTER}", text)
 
 
 def slack_zu_markdown(text: str) -> str:
