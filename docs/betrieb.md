@@ -414,14 +414,21 @@ git push origin v0.1.0
 - **Actions:** Dependabot (`.github/dependabot.yml`) prüft wöchentlich und öffnet einen
   gemeinsamen PR, frühestens 14 Tage nach dem Release einer Action. Die CI läuft darauf
   wie auf jedem PR. Die Änderung betrifft nur die CI; das nächste Release nimmt sie mit.
-- **Basis-Image und QEMU-Image:** `.github/workflows/basis-image.yml` vergleicht montags
-  (und auf Knopfdruck über „Run workflow“) die gepinnten Digests mit Docker Hub. Weicht
-  einer ab, legt der Job ein Issue an oder ergänzt das offene. Ein Issue statt eines PR,
-  weil laut GitHub-Doku Ereignisse aus dem `GITHUB_TOKEN` keine Workflow-Läufe auslösen;
-  ein solcher PR bliebe ohne Checks am Ruleset hängen.
-- **Übernehmen:** Digest im `Dockerfile` bzw. `BINFMT` in `ci.yml` ersetzen, Version an der
-  dritten Stelle erhöhen, PR. Nach dem Merge Tag und Release; erst dann enthält das Image
-  die Sicherheitsupdates des Basis-Images.
+- **Basis-Image und QEMU-Image:** `.github/workflows/basis-image.yml` prüft montags (und
+  auf Knopfdruck über „Run workflow“) gegen Docker Hub:
+  - ob es eine neuere Patch-Version von Python gibt als in `.python-version`, z. B.
+    `python:3.14.10-slim` bei `3.14.9`. Der Digest-Vergleich allein genügt nicht: Den Tag
+    einer alten Patch-Version baut Docker Hub nicht mehr neu, ihr Digest bleibt „aktuell“.
+  - ob die gepinnten Digests von Basis- und QEMU-Image noch aktuell sind.
+
+  Bei einem Fund legt der Job ein Issue an oder ergänzt das offene. Ein Issue statt eines
+  PR, weil laut GitHub-Doku Ereignisse aus dem `GITHUB_TOKEN` keine Workflow-Läufe
+  auslösen; ein solcher PR bliebe ohne Checks am Ruleset hängen.
+- **Übernehmen:** Digest im `Dockerfile` bzw. `BINFMT` in `ci.yml` ersetzen. Bei einer
+  neuen Patch-Version zusätzlich `.python-version` und `UV_VERSION` in `ci.yml` heben, auf
+  eine uv-Version, die diese Python-Version kennt. Version an der dritten Stelle erhöhen,
+  PR. Nach dem Merge Tag und Release; erst dann enthält das Image die Sicherheitsupdates
+  des Basis-Images.
 
 Die Attestierungen am Image ansehen:
 
