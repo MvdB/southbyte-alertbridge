@@ -100,7 +100,7 @@ Eigenschaften des Images:
 
 | Eigenschaft | Wert |
 |---|---|
-| Basis | `python:3.14.9-slim`, per Digest gepinnt |
+| Basis | `python:3.14.10-slim`, per Digest gepinnt |
 | Plattformen | `linux/amd64`, `linux/arm64` |
 | Zusätzlich installiert | nichts |
 | Größe laut `docker image inspect` | amd64 119,8 MB, arm64 144,9 MB (steht je Release im Beleg) |
