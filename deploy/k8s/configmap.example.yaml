@@ -1,8 +1,9 @@
 # SPDX-License-Identifier: MIT
-# Nur Beispiel; gehört nicht zur Kustomize-Basis. Optional: Nicht geheime Werte können statt
-# im Secret hier stehen. Geheimnisse (App-Secret, Login, Passwort, BRIDGE_ROUTES mit den
-# Tokens, Proxy-URLs mit Zugangsdaten) gehören ins Secret. Bei gleichem Schlüssel gewinnt
-# das Secret.
+# Nur Beispiel; gehört nicht zur Kustomize-Basis. Optional: Werte, die weder geheim sind noch
+# bestimmen, wohin die Zugangsdaten gehen, können statt im Secret hier stehen. Ins Secret
+# gehören App-Secret, Login, Passwort, BRIDGE_ROUTES mit den Tokens sowie RAINBOW_HOST,
+# HTTPS_PROXY, HTTP_PROXY, NO_PROXY und SSL_CERT_FILE. Bei gleichem Schlüssel gewinnt das
+# Secret. Ändern darf die ConfigMap nur, wer auch das Secret lesen darf (docs/betrieb.md).
 #   kubectl create configmap southbyte-alertbridge --from-env-file=konfig.env -n <namespace>
 apiVersion: v1
 kind: ConfigMap
@@ -11,12 +12,7 @@ metadata:
   labels:
     app.kubernetes.io/name: southbyte-alertbridge
 data:
-  RAINBOW_HOST: openrainbow.com
   RAINBOW_APP_ID: "<appId>"
   BRIDGE_LANG: de
   BRIDGE_MAX_CHARS: "1000"
   LOG_LEVEL: INFO
-  # Ohne Zugangsdaten in der URL kann der Proxy auch hier stehen:
-  # HTTPS_PROXY: "http://<proxy>:<port>"
-  # HTTP_PROXY: "http://<proxy>:<port>"
-  # NO_PROXY: "<ausnahmen>"

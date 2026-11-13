@@ -14,9 +14,10 @@ technischen Rainbow-Nutzers in diese Bubble.
 | Laufzeitabhängigkeiten | 0 (nur Python-Standardbibliothek, Python 3.14) |
 | Eingang | `text`; ersatzweise `attachments[].fallback` bzw. `title` + `text` |
 | Ausgaben je Alert | bis zu 5 Nachrichten zu höchstens 1000 Zeichen (einstellbar bis 4000) |
-| Dringlichkeit je Route | Standard, Information, Important, Emergency (Emergency nur mit gesonderter Rainbow-Lizenz) |
+| Dringlichkeit je Route | Standard, Information, Important, Emergency |
 | Antwortzeit-Grenze | 15 s je Alert, sonst `504` |
 | Gleichzeitige Webhooks | höchstens 32, darüber sofort `503` |
+| Offene Verbindungen | höchstens 64, darüber sofort geschlossen; Kopf und Body müssen binnen 15 s ankommen |
 | Body | höchstens 64 KiB |
 | Container | `linux/amd64` und `linux/arm64`; läuft als Nutzer 10001, nur Port 8080; 24 MiB Speicher nach Start und einer Anfrage |
 

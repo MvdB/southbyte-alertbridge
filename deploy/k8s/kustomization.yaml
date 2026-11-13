@@ -11,4 +11,4 @@ resources:
 images:
   - name: southbyte-alertbridge
     newName: ghcr.io/mvdb/southbyte-alertbridge
-    newTag: 0.4.0
+    newTag: 0.4.1

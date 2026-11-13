@@ -45,8 +45,7 @@ KONTO_SPERRE_S = 60 * 60
 MAX_ANTWORT_BYTES = 1 << 20
 # Dringlichkeit je Route (Namen wie in der Rainbow-Oberfläche) → Feld ``urgency``.
 # Werte laut Doku des Rainbow-Node-SDK: 'low' information, 'middle' important, 'high' urgent.
-# Für Standard lässt die Bridge das Feld weg. Emergency erfordert nach aktuellem Stand
-# (Rainbow-Weboberfläche) eine gesonderte Lizenz; ohne sie erscheint die Nachricht normal.
+# Für Standard lässt die Bridge das Feld weg.
 URGENCY = {"standard": None, "information": "low", "important": "middle", "emergency": "high"}
 
 log = logging.getLogger("alertbridge.rainbow")
@@ -292,7 +291,6 @@ class Rainbow:
         if bubble in self._konversationen:
             return self._konversationen[bubble]
         if self._cnx is None:
-            # Feldname callback_url so, wie die API ihn erwartet.
             verbindung = {"resource": RESSOURCE, "callback_url": CALLBACK_PLATZHALTER}
             antwort = self._s2s(
                 "Verbindung", "/connections", {"connection": verbindung}, token, frist

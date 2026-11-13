@@ -2,11 +2,13 @@
 """HTTP-Eingang: ``POST /hooks/<token>`` und ``GET /healthz``, sonst nichts.
 
 ``http.server`` ist laut Python-Doku nicht für den Produktivbetrieb gedacht. Ausgleich:
-Socket-Timeout, Größenlimit für den Body, nur bekannte Pfade und Methoden, nur JSON,
-keine Datei-Ausgabe und Antworten, die nie Teile der Anfrage enthalten.
+Obergrenze für offene Verbindungen, Gesamtfrist für Kopf und Body, Größenlimit für den
+Body, nur bekannte Pfade und Methoden, nur JSON, keine Datei-Ausgabe und Antworten, die
+nie Teile der Anfrage enthalten.
 """
 
 import hmac
+import io
 import json
 import logging
 import re
@@ -26,9 +28,19 @@ from alertbridge.config import Konfig, Route
 from alertbridge.rainbow import LoginGesperrt, RainbowUeberlastet, Sendefehler, Zeitueberschreitung
 
 MAX_BODY = 64 * 1024
-# Bis zu dieser Größe wird ein ungelesener Body vor der Antwort verworfen (siehe unten).
+# Ungelesene Bodies werden vor der Antwort verworfen (siehe unten): mit gültigem Token bis zu
+# dieser Größe, ohne nur bis MAX_BODY.
 MAX_VERWERFEN = 1024 * 1024
+# Längste Pause beim Lesen und Schreiben.
 SOCKET_TIMEOUT_S = 10
+# Kopf und Body einer Anfrage müssen zusammen in dieser Zeit ankommen. Das Socket-Timeout
+# begrenzt nur Pausen; wer Byte für Byte schickt, hielte die Verbindung sonst beliebig lange.
+LESEFRIST_S = 15
+# Höchstens so viele offene Verbindungen, jede mit eigenem Thread. Die Grenze greift vor dem
+# Lesen der Anfrage, also auch ohne Token; darüber schließt die Bridge die Verbindung sofort.
+MAX_VERBINDUNGEN = 64
+# Abgewiesene Verbindungen erscheinen höchstens einmal in diesem Abstand im Log, mit Anzahl.
+MELDEABSTAND_S = 60
 # Höchstens so viele Webhooks gleichzeitig. Gesendet wird ohnehin nacheinander über einen
 # Kanal; weitere Anfragen warteten meist nur bis zur Sendefrist und banden so lange je einen
 # Thread. Darüber antwortet die Bridge sofort mit 503.
@@ -53,7 +65,39 @@ class BridgeServer(ThreadingHTTPServer):
         self.sender = sender
         self._aktiv = 0
         self._aktiv_cv = threading.Condition()
+        self._verbindungen = threading.BoundedSemaphore(MAX_VERBINDUNGEN)
+        self._abgewiesen = 0
+        self._abgewiesen_gemeldet = float("-inf")
+        self._abgewiesen_lock = threading.Lock()
         super().__init__(adresse, Handler)
+
+    def process_request(self, request, client_address) -> None:
+        """Startet den Thread für die Verbindung, solange ein Platz frei ist; sonst wird sie
+        sofort geschlossen, ohne die Anfrage zu lesen."""
+        if not self._verbindungen.acquire(blocking=False):
+            self._abweisung_melden()
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, client_address)
+        except BaseException:
+            self._verbindungen.release()
+            raise
+
+    def process_request_thread(self, request, client_address) -> None:
+        try:
+            super().process_request_thread(request, client_address)
+        finally:
+            self._verbindungen.release()
+
+    def _abweisung_melden(self) -> None:
+        with self._abgewiesen_lock:
+            self._abgewiesen += 1
+            jetzt = time.monotonic()
+            if jetzt - self._abgewiesen_gemeldet < MELDEABSTAND_S:
+                return
+            anzahl, self._abgewiesen, self._abgewiesen_gemeldet = self._abgewiesen, 0, jetzt
+        log.warning("abgewiesen", extra={"felder": {"grund": "verbindungen", "anzahl": anzahl}})
 
     def route(self, token: str) -> Route | None:
         """Vergleicht mit allen Routen in konstanter Zeit je Vergleich, ohne frühen Abbruch."""
@@ -100,10 +144,38 @@ class BridgeServer(ThreadingHTTPServer):
         )
 
 
+class _Lesefrist(io.RawIOBase):
+    """Liest vom Socket bis zu einer festen Frist; jede Pause dauert höchstens ``pause_s``."""
+
+    def __init__(self, sock, frist: float, pause_s: float):
+        self._sock = sock
+        self._frist = frist
+        self._pause_s = pause_s
+
+    def readable(self) -> bool:
+        return True
+
+    def readinto(self, puffer) -> int:
+        rest = self._frist - time.monotonic()
+        if rest <= 0:
+            raise TimeoutError("Lesefrist überschritten")
+        self._sock.settimeout(min(self._pause_s, rest))
+        return self._sock.recv_into(puffer)
+
+
 class Handler(BaseHTTPRequestHandler):
     server: BridgeServer
     timeout = SOCKET_TIMEOUT_S
     _body_gelesen = False
+    _verwerfen_bis = MAX_BODY
+
+    def setup(self) -> None:
+        super().setup()
+        # Kopf (http.server) und Body (unten) lesen über die Frist; läuft sie ab, endet das
+        # Lesen mit TimeoutError, und http.server schließt die Verbindung ohne Antwort.
+        self.rfile.close()
+        frist = time.monotonic() + LESEFRIST_S
+        self.rfile = io.BufferedReader(_Lesefrist(self.connection, frist, self.timeout))
 
     def version_string(self) -> str:
         return "alertbridge"
@@ -133,6 +205,7 @@ class Handler(BaseHTTPRequestHandler):
             log.info("abgewiesen", extra={"felder": {"status": 404}})
             self._antwort(HTTPStatus.NOT_FOUND)
             return
+        self._verwerfen_bis = MAX_VERWERFEN
         with self.server.sendung() as frei:
             if not frei:
                 abweisung = {"route": route.nummer, "status": 503, "grund": "ausgelastet"}
@@ -172,9 +245,11 @@ class Handler(BaseHTTPRequestHandler):
             nutzlast = json.loads(roh.decode("utf-8"))
         except UnicodeDecodeError, ValueError, RecursionError:
             return HTTPStatus.BAD_REQUEST
-        text, ignoriert = formatting.text_aus_nutzlast(nutzlast)
+        text, ignoriert, unbekannt = formatting.text_aus_nutzlast(nutzlast)
         if ignoriert:
             felder["ignoriert"] = ignoriert
+        if unbekannt:
+            felder["unbekannte_felder"] = unbekannt
         if text is None:
             return HTTPStatus.BAD_REQUEST
         stuecke = formatting.aufteilen(
@@ -208,9 +283,10 @@ class Handler(BaseHTTPRequestHandler):
 
     def _rest_verwerfen(self) -> None:
         """Ungelesenen Body verwerfen: Schließt der Server mit ungelesenen Daten, sendet das
-        Betriebssystem ein RST, und der Absender sieht einen Abbruch statt der Antwort."""
+        Betriebssystem ein RST, und der Absender sieht einen Abbruch statt der Antwort.
+        Ohne gültiges Token nur bis ``MAX_BODY``; die Lesefrist gilt auch hier."""
         laenge = self.headers.get("Content-Length", "") if getattr(self, "headers", None) else ""
-        if self._body_gelesen or not laenge.isdigit() or int(laenge) > MAX_VERWERFEN:
+        if self._body_gelesen or not laenge.isdigit() or int(laenge) > self._verwerfen_bis:
             return
         self._body_gelesen = True
         rest = int(laenge)
@@ -222,6 +298,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def _antwort(self, status: int, text: str | None = None) -> None:
         self._rest_verwerfen()
+        # Die Lesefrist hat das Socket-Timeout womöglich verkürzt; fürs Schreiben gilt wieder
+        # die normale Pause.
+        self.connection.settimeout(self.timeout)
         status = HTTPStatus(status)
         roh = (text if text is not None else status.phrase).encode()
         self.send_response(status)

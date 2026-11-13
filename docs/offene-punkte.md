@@ -18,15 +18,14 @@ statt sie ungefragt zu bauen.
 3. **Proxy und TLS-Inspektion.** Den Betrieb hinter einem Unternehmens-Proxy mit
    `HTTPS_PROXY`, `NO_PROXY` und eigenem CA-Bundle (`SSL_CERT_FILE`) in der Zielumgebung
    prüfen.
-4. **Nachrichtenlänge.** Stücke über 1000 Zeichen (`BRIDGE_MAX_CHARS` bis 4000) nur nach
-   Absprache mit ALE einsetzen.
+4. **Nachrichtenlänge.** Ob Stücke über 1000 Zeichen (`BRIDGE_MAX_CHARS` bis 4000) im
+   Betrieb sinnvoll sind, ist noch offen; bis dahin den Standard verwenden.
 5. **Neuaufbau beobachten.** Bei `404` oder `5xx` baut die Bridge die Verbindung einmal
    neu auf und sendet die offenen Stücke erneut.
    - Hat Rainbow eine Nachricht trotz `5xx` angenommen, erscheint sie doppelt.
    - Ob ein Neuaufbau im Betrieb genügt, zeigt das Log (`Verbindung gestört …`).
-6. **Dringlichkeit `emergency` (Notfall).** Sie erfordert nach aktuellem Stand eine
-   gesonderte Rainbow-Lizenz. Mit einer solchen Lizenz prüfen, ob die Nachricht als Notfall
-   erscheint.
+6. **Dringlichkeit `emergency` (Notfall).** Prüfen, ob die Nachricht im Client als Notfall
+   erscheint und welche Voraussetzungen Rainbow dafür stellt.
 
 ## Vorschläge, nicht gebaut
 

@@ -30,8 +30,16 @@ def test_manifeste_vollstaendig():
 
 def test_configmap_beispiel_enthaelt_keine_geheimnisse():
     text = inhalt(K8S / "configmap.example.yaml")
+    daten = text.split("data:")[1]
     for schluessel in ("APP_SECRET", "LOGIN", "PASSWORD", "BRIDGE_ROUTES"):
-        assert schluessel not in text
+        assert schluessel not in daten
+
+
+def test_configmap_beispiel_bestimmt_nicht_das_ziel_der_zugangsdaten():
+    # Wer die ConfigMap ändern darf, soll Login und Passwort nicht umleiten können.
+    daten = inhalt(K8S / "configmap.example.yaml").split("data:")[1]
+    for schluessel in ("RAINBOW_HOST", "PROXY", "SSL_CERT_FILE"):
+        assert schluessel not in daten
 
 
 def test_deployment_secret_ist_letzte_quelle_configmap_optional():

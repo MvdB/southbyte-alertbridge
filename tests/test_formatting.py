@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: MIT
+import json
 import random
 
 import pytest
@@ -83,8 +84,8 @@ def test_klartext_aus_codeblock_und_autolink():
 
 
 def test_text_hat_vorrang_vor_anhaengen():
-    text, ignoriert = text_aus_nutzlast({"text": " Hallo ", "attachments": [{"fallback": "x"}]})
-    assert (text, ignoriert) == ("Hallo", ["attachments"])
+    nutzlast = {"text": " Hallo ", "attachments": [{"fallback": "x"}]}
+    assert text_aus_nutzlast(nutzlast) == ("Hallo", ["attachments"], 0)
 
 
 def test_anhaenge_fallback_sonst_titel_und_text():
@@ -97,12 +98,37 @@ def test_anhaenge_fallback_sonst_titel_und_text():
             {"color": "#00ff00"},
         ]
     }
-    assert text_aus_nutzlast(nutzlast) == ("Kurzfassung\n\nTitel\nInhalt\n\nnur Text", [])
+    assert text_aus_nutzlast(nutzlast) == ("Kurzfassung\n\nTitel\nInhalt\n\nnur Text", [], 0)
 
 
 def test_zusaetzliche_felder_werden_als_ignoriert_gemeldet():
     nutzlast = {"text": "x", "blocks": [], "username": "u", "icon_emoji": ":x:", "channel": "#c"}
-    assert text_aus_nutzlast(nutzlast)[1] == ["blocks", "channel", "icon_emoji", "username"]
+    assert text_aus_nutzlast(nutzlast)[1:] == (["blocks", "channel", "icon_emoji", "username"], 0)
+
+
+def test_unbekannte_felder_nur_gezaehlt_nie_mit_namen():
+    nutzlast = {"text": "x", "username": "u", "GeheimerName": 1, "noch_einer": {}}
+    assert text_aus_nutzlast(nutzlast)[1:] == (["username"], 2)
+
+
+@pytest.mark.parametrize(
+    "nutzlast",
+    [
+        {"text": "Alarm \ud800 Ende"},
+        {"attachments": [{"fallback": "Alarm \ud800 Ende"}]},
+        {"attachments": [{"title": "Alarm \ud800", "text": "Ende"}]},
+    ],
+    ids=["text", "fallback", "titel"],
+)
+def test_einzelne_surrogate_werden_ersetzt(nutzlast):
+    text = text_aus_nutzlast(nutzlast)[0]
+    assert "�" in text and "\ud800" not in text
+    text.encode("utf-8")
+
+
+def test_surrogatpaare_aus_json_bleiben_erhalten():
+    text = text_aus_nutzlast(json.loads('{"text": "Feuer \\ud83d\\udd25"}'))[0]
+    assert text == "Feuer 🔥"
 
 
 @pytest.mark.parametrize(
