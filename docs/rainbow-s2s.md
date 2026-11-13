@@ -72,11 +72,10 @@ application/json`) an `/api/rainbow/ucs/v1.0`.
 - **Neuaufbau:** Antwortet Rainbow bei `join`, Konversation oder Nachricht mit `404` oder
   `5xx`, verwirft die Bridge Verbindung und Konversationen und baut sie genau einmal neu
   auf; danach sendet sie die noch offenen Stücke.
-- **Dringlichkeit:** Das Feld `urgency` nennt die Starterkit-Doku nicht. Die Werte stammen
-  aus der Doku des Rainbow-Node-SDK (Parameter `urgency`: `low` information, `middle`
-  important, `high` urgent). Die Bridge setzt `information` → `low`, `important` → `middle`,
-  `emergency` → `high` und lässt das Feld bei `standard` weg. `emergency` (Notfall)
-  erfordert nach aktuellem Stand eine gesonderte Rainbow-Lizenz.
+- **Dringlichkeit:** Die Werte für `urgency` stammen aus der Doku des Rainbow-Node-SDK
+  (Parameter `urgency`: `low` information, `middle` important, `high` urgent). Die Bridge
+  setzt `information` → `low`, `important` → `middle`, `emergency` → `high` und lässt das
+  Feld bei `standard` weg.
 - **`callback_url`** ist ein Platzhalter unter `.invalid` (RFC 2606) und damit nie
   erreichbar. Die Bridge empfängt keine Ereignisse aus Rainbow.
 - **Lange Alerts** teilt die Bridge an Zeilengrenzen in Stücke von höchstens

@@ -133,7 +133,7 @@ class FakeRainbow:
         if schritt in ("login", "renew"):
             return 200, {"token": jwt(self.uhr.wand() + self.token_laufzeit)}
         if schritt == "verbindung":
-            return 201, {"data": {"id": "cnx1", "resource": "s2s_1"}}
+            return 201, {"data": {"id": "cnx1"}}
         if schritt == "verbindungen":
             return 200, {"data": [{"id": "cnx1", "callback_url": CALLBACK_PLATZHALTER}]}
         if schritt == "join":
