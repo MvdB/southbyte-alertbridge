@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: MIT
+# Vorlage für das Overlay des Betriebs: in ein eigenes Repository bzw. Verzeichnis kopieren,
+# alle <Platzhalter> ersetzen (auch in den anderen Dateien hier), dann:
+#   kubectl kustomize <overlay> | grep -E 'image: ghcr\.io/mvdb/southbyte-alertbridge@sha256:[0-9a-f]{64}$'
+#   kubectl apply --dry-run=server -k <overlay>
+#   kubectl apply -k <overlay>
+# Bleibt ein Platzhalter stehen, scheitert die Bereitstellung (ungültiger Image-Name, CIDR
+# oder Port), statt mit einem ungeprüften Image oder offenem Egress zu laufen.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: <namespace>
+resources:
+  # Basis aus dem Repository, festgelegt auf den vollen Commit-Hash aus den Release-Notizen
+  # („Kubernetes“), aus dem auch das Image unten gebaut ist. Kein Tag und kein Branch: Die
+  # lassen sich verschieben und änderten dann Deployment, NetworkPolicy oder Secret-Bezüge,
+  # obwohl das Image per Digest fest ist. Kustomize nimmt nur den vollen Hash (40 Zeichen).
+  - https://github.com/MvdB/southbyte-alertbridge//deploy/k8s?ref=<Commit aus den Release-Notizen>
+  # Danach prüfen, dass Image und Basis zusammengehören (docs/betrieb.md, Abschnitt 4).
+  # Zertifikat für den Eingang; ohne cert-manager das Secret selbst anlegen (docs/betrieb.md).
+  - certificate.yaml
+  # Egress zum Proxy des Hauses.
+  - egress-proxy.yaml
+images:
+  # Den Digest aus den Release-Notizen („Image (Multi-Arch-Index)“) übernehmen. Die CI hat
+  # genau dieses Image je Plattform geprüft; ein Tag kann sich ändern, ein Digest nicht.
+  - name: southbyte-alertbridge
+    newName: ghcr.io/mvdb/southbyte-alertbridge
+    digest: sha256:<Digest aus den Release-Notizen>

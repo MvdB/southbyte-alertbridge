@@ -2,10 +2,12 @@
 import base64
 import json
 import logging
+import socket
 import threading
 import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from unittest import mock
 from urllib.parse import urlsplit
 
 import pytest
@@ -678,6 +680,187 @@ def test_transport_folgt_keiner_weiterleitung(lokal):
 def test_transport_zeitueberschreitung(lokal):
     with pytest.raises(Zeitueberschreitung):
         urllib_transport("GET", lokal + "/langsam", {}, None, 0.2)
+
+
+class _Troepfelnd(BaseHTTPRequestHandler):
+    """Antwortet vollständigen Kopf, dann den Body Byte für Byte: Jede Pause bleibt weit
+    unter dem Timeout, nur eine Gesamtfrist beendet das."""
+
+    def log_message(self, *args):
+        pass
+
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", "200")
+        self.end_headers()
+        self.wfile.flush()
+        try:
+            for _ in range(200):
+                self.wfile.write(b" ")
+                self.wfile.flush()
+                time.sleep(0.05)
+        except OSError:
+            pass  # die Bridge hat die Verbindung beendet
+
+
+@pytest.fixture
+def troepfelnd():
+    server = HTTPServer(("127.0.0.1", 0), _Troepfelnd)
+    server.daemon_threads = True
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{server.server_port}"
+    server.shutdown()
+    server.server_close()
+
+
+def test_transport_gesamtfrist_gegen_troepfelnden_body(troepfelnd):
+    beginn = time.monotonic()
+    with pytest.raises(Zeitueberschreitung):
+        urllib_transport("GET", troepfelnd + "/", {}, None, 0.5)
+    assert time.monotonic() - beginn < 2  # ohne Gesamtfrist gut 10 s
+
+
+@pytest.fixture
+def tls_troepfelnd():
+    """Nimmt TCP an und beantwortet den TLS-Handshake tröpfchenweise mit Unsinn."""
+    lauscher = socket.create_server(("127.0.0.1", 0))
+    fertig = threading.Event()
+
+    def bedienen():
+        lauscher.settimeout(5)
+        try:
+            verbindung, _ = lauscher.accept()
+        except OSError:
+            return
+        with verbindung:
+            try:
+                verbindung.sendall(b"\x16\x03\x03\x02\x00")  # Handshake-Record, 512 Bytes
+                for _ in range(200):
+                    if fertig.is_set():
+                        break
+                    verbindung.sendall(b"\x00")
+                    time.sleep(0.05)
+            except OSError:
+                pass
+
+    threading.Thread(target=bedienen, daemon=True).start()
+    yield f"https://127.0.0.1:{lauscher.getsockname()[1]}"
+    fertig.set()
+    lauscher.close()
+
+
+def test_transport_gesamtfrist_gegen_troepfelnden_tls_handshake(tls_troepfelnd):
+    beginn = time.monotonic()
+    with pytest.raises(Zeitueberschreitung):
+        urllib_transport("GET", tls_troepfelnd + "/", {}, None, 0.5)
+    assert time.monotonic() - beginn < 2
+
+
+def test_transport_gesamtfrist_gegen_langsame_namensaufloesung(lokal, monkeypatch):
+    """getaddrinfo lässt sich nicht abbrechen; gewartet wird trotzdem nur bis zum Fristende."""
+    echt = socket.getaddrinfo
+
+    def langsam(*argumente, **kw):
+        time.sleep(1.5)
+        return echt(*argumente, **kw)
+
+    monkeypatch.setattr(socket, "getaddrinfo", langsam)
+    url = lokal.replace("127.0.0.1", "localhost") + "/"
+    beginn = time.monotonic()
+    with pytest.raises(Zeitueberschreitung):
+        urllib_transport("GET", url, {}, None, 0.3)
+    assert time.monotonic() - beginn < 1.0
+
+
+def test_dauerhaft_haengender_resolver_bindet_nur_wenige_threads(lokal, monkeypatch):
+    """getaddrinfo hängt, bis der Test es freigibt: Jeder Aufruf endet in seiner Frist, und es
+    laufen nie mehr als MAX_AUFLOESUNGEN Hilfsthreads; danach enden sie alle."""
+    frei = threading.Event()
+    echt = socket.getaddrinfo
+
+    def haengt(*argumente, **kw):
+        frei.wait(10)
+        return echt(*argumente, **kw)
+
+    monkeypatch.setattr(socket, "getaddrinfo", haengt)
+    url = lokal.replace("127.0.0.1", "localhost") + "/"
+    try:
+        for _ in range(rainbow.MAX_AUFLOESUNGEN + 3):
+            beginn = time.monotonic()
+            with pytest.raises(Zeitueberschreitung):
+                urllib_transport("GET", url, {}, None, 0.1)
+            assert time.monotonic() - beginn < 1
+        dns = [t for t in threading.enumerate() if t.name == "dns" and t.is_alive()]
+        assert len(dns) <= rainbow.MAX_AUFLOESUNGEN
+    finally:
+        frei.set()
+    for t in dns:
+        t.join(5)
+    assert not [t for t in threading.enumerate() if t.name == "dns" and t.is_alive()]
+    # Danach sind alle Plätze wieder frei: ein normaler Aufruf gelingt.
+    monkeypatch.setattr(socket, "getaddrinfo", echt)
+    assert urllib_transport("GET", url, {}, None, 5)[0] == 200
+
+
+@pytest.fixture
+def troepfelnder_proxy():
+    """Nimmt CONNECT an und antwortet Byte für Byte (ohne je fertig zu werden)."""
+    lauscher = socket.create_server(("127.0.0.1", 0))
+    fertig = threading.Event()
+
+    def bedienen():
+        lauscher.settimeout(5)
+        try:
+            verbindung, _ = lauscher.accept()
+        except OSError:
+            return
+        with verbindung:
+            try:
+                verbindung.recv(4096)
+                for zeichen in b"HTTP/1.1 200 Connection established" + b" " * 200:
+                    if fertig.is_set():
+                        break
+                    verbindung.sendall(bytes([zeichen]))
+                    time.sleep(0.05)
+            except OSError:
+                pass
+
+    threading.Thread(target=bedienen, daemon=True).start()
+    yield f"http://127.0.0.1:{lauscher.getsockname()[1]}"
+    fertig.set()
+    lauscher.close()
+
+
+def test_transport_gesamtfrist_gegen_troepfelnden_proxy(troepfelnder_proxy, monkeypatch):
+    """Über den Proxy (CONNECT): Der Zielname wird nicht lokal aufgelöst, die Frist gilt auch
+    für den Tunnelaufbau."""
+    monkeypatch.setattr(rainbow, "_PROXIES", {"https": troepfelnder_proxy})
+    beginn = time.monotonic()
+    with pytest.raises(Zeitueberschreitung):
+        urllib_transport("GET", "https://rainbow.beispiel.invalid/", {}, None, 0.5)
+    assert time.monotonic() - beginn < 2
+
+
+def test_transport_raeumt_die_frist_auf(lokal):
+    """Nach einem Aufruf läuft kein Timer der Frist weiter."""
+    vorher = {t for t in threading.enumerate() if isinstance(t, threading.Timer)}
+    for _ in range(5):
+        urllib_transport("GET", lokal + "/", {}, None, 5)
+    danach = {t for t in threading.enumerate() if isinstance(t, threading.Timer)} - vorher
+    for t in danach:
+        t.join(1)
+    assert not [t for t in danach if t.is_alive()]
+
+
+def test_rainbow_reicht_den_rest_der_sendefrist_als_gesamtfrist_weiter(konfig, troepfelnd):
+    """Ende zu Ende: Ein tröpfelndes Gegenüber hält den Sendekanal nicht über die Sendefrist."""
+    rb = Rainbow(konfig, transport=urllib_transport)
+    rb._basis = troepfelnd  # nur im Test: lokaler Server ohne TLS
+    beginn = time.monotonic()
+    with mock.patch.object(rainbow, "SENDEFRIST_S", 0.8), pytest.raises(Zeitueberschreitung):
+        rb.senden(BUBBLE_A, STUECKE[:1])
+    assert time.monotonic() - beginn < 2.5
 
 
 def test_transport_nicht_erreichbar():

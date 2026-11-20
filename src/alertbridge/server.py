@@ -2,16 +2,19 @@
 """HTTP-Eingang: ``POST /hooks/<token>`` und ``GET /healthz``, sonst nichts.
 
 ``http.server`` ist laut Python-Doku nicht für den Produktivbetrieb gedacht. Ausgleich:
-Obergrenze für offene Verbindungen, Gesamtfrist für Kopf und Body, Größenlimit für den
-Body, nur bekannte Pfade und Methoden, nur JSON, keine Datei-Ausgabe und Antworten, die
-nie Teile der Anfrage enthalten.
+TLS, Obergrenze für offene Verbindungen, Gesamtfrist für Handshake, Kopf und Body,
+Größenlimits für Kopf und Body, eindeutige Längenangaben (sonst ``400`` vor dem Lesen des
+Bodys), genau eine Anfrage je Verbindung, nur bekannte Pfade und Methoden, nur JSON, keine
+Datei-Ausgabe und Antworten, die nie Teile der Anfrage enthalten.
 """
 
 import hmac
+import http.client
 import io
 import json
 import logging
 import re
+import ssl
 import sys
 import threading
 import time
@@ -26,20 +29,27 @@ from typing import Protocol
 from alertbridge import formatting
 from alertbridge.config import Konfig, Route
 from alertbridge.rainbow import LoginGesperrt, RainbowUeberlastet, Sendefehler, Zeitueberschreitung
+from alertbridge.tls import Tls, handshake
 
 MAX_BODY = 64 * 1024
+# Anfragezeile und Kopf zusammen, einschließlich der Zeilenumbrüche. http.server ließe je
+# Zeile 64 KiB und 100 Kopfzeilen zu, also gut 6 MiB je Verbindung vor der Tokenprüfung.
+MAX_KOPF_BYTES = 8 * 1024
+MAX_KOPFZEILEN = 32
 # Ungelesene Bodies werden vor der Antwort verworfen (siehe unten): mit gültigem Token bis zu
 # dieser Größe, ohne nur bis MAX_BODY.
 MAX_VERWERFEN = 1024 * 1024
 # Längste Pause beim Lesen und Schreiben.
 SOCKET_TIMEOUT_S = 10
-# Kopf und Body einer Anfrage müssen zusammen in dieser Zeit ankommen. Das Socket-Timeout
-# begrenzt nur Pausen; wer Byte für Byte schickt, hielte die Verbindung sonst beliebig lange.
+# TLS-Handshake, Kopf und Body einer Anfrage müssen zusammen in dieser Zeit ankommen. Das
+# Socket-Timeout begrenzt nur Pausen; wer Byte für Byte schickt, hielte die Verbindung sonst
+# beliebig lange.
 LESEFRIST_S = 15
 # Höchstens so viele offene Verbindungen, jede mit eigenem Thread. Die Grenze greift vor dem
 # Lesen der Anfrage, also auch ohne Token; darüber schließt die Bridge die Verbindung sofort.
 MAX_VERBINDUNGEN = 64
-# Abgewiesene Verbindungen erscheinen höchstens einmal in diesem Abstand im Log, mit Anzahl.
+# Abgewiesene Verbindungen (Grenze erreicht, TLS gescheitert) erscheinen je Grund höchstens
+# einmal in diesem Abstand im Log, mit Anzahl.
 MELDEABSTAND_S = 60
 # Höchstens so viele Webhooks gleichzeitig. Gesendet wird ohnehin nacheinander über einen
 # Kanal; weitere Anfragen warteten meist nur bis zur Sendefrist und banden so lange je einen
@@ -47,6 +57,8 @@ MELDEABSTAND_S = 60
 MAX_GLEICHZEITIG = 32
 HOOK_PRAEFIX = "/hooks/"
 _TOKEN = re.compile(r"[A-Za-z0-9_-]+")
+# Nur ASCII-Ziffern: str.isdigit() ließe auch „²“ oder „١“ durch, an denen int() scheitert.
+_LAENGE = re.compile(r"[0-9]+")
 
 log = logging.getLogger("alertbridge.server")
 
@@ -60,16 +72,31 @@ class Sender(Protocol):
 class BridgeServer(ThreadingHTTPServer):
     daemon_threads = True
 
-    def __init__(self, adresse: tuple[str, int], konfig: Konfig, sender: Sender):
+    def __init__(
+        self, adresse: tuple[str, int], konfig: Konfig, sender: Sender, tls: Tls | None = None
+    ):
         self.konfig = konfig
         self.sender = sender
+        self.tls = tls
         self._aktiv = 0
         self._aktiv_cv = threading.Condition()
         self._verbindungen = threading.BoundedSemaphore(MAX_VERBINDUNGEN)
-        self._abgewiesen = 0
-        self._abgewiesen_gemeldet = float("-inf")
+        self._abgewiesen: dict[str, int] = {}
+        self._abgewiesen_gemeldet: dict[str, float] = {}
         self._abgewiesen_lock = threading.Lock()
         super().__init__(adresse, Handler)
+
+    def get_request(self):
+        """Mit TLS wird jede Verbindung sofort eingepackt; den Handshake führt erst ihr eigener
+        Thread aus, damit ein langsamer Client das Annehmen nicht aufhält."""
+        sock, adresse = super().get_request()
+        if self.tls is not None:
+            try:
+                sock = self.tls.einpacken(sock)
+            except OSError:
+                sock.close()
+                raise
+        return sock, adresse
 
     def process_request(self, request, client_address) -> None:
         """Startet den Thread für die Verbindung, solange ein Platz frei ist; sonst wird sie
@@ -90,14 +117,15 @@ class BridgeServer(ThreadingHTTPServer):
         finally:
             self._verbindungen.release()
 
-    def _abweisung_melden(self) -> None:
+    def _abweisung_melden(self, grund: str = "verbindungen") -> None:
         with self._abgewiesen_lock:
-            self._abgewiesen += 1
+            anzahl = self._abgewiesen.get(grund, 0) + 1
             jetzt = time.monotonic()
-            if jetzt - self._abgewiesen_gemeldet < MELDEABSTAND_S:
+            if jetzt - self._abgewiesen_gemeldet.get(grund, float("-inf")) < MELDEABSTAND_S:
+                self._abgewiesen[grund] = anzahl
                 return
-            anzahl, self._abgewiesen, self._abgewiesen_gemeldet = self._abgewiesen, 0, jetzt
-        log.warning("abgewiesen", extra={"felder": {"grund": "verbindungen", "anzahl": anzahl}})
+            self._abgewiesen[grund], self._abgewiesen_gemeldet[grund] = 0, jetzt
+        log.warning("abgewiesen", extra={"felder": {"grund": grund, "anzahl": anzahl}})
 
     def route(self, token: str) -> Route | None:
         """Vergleicht mit allen Routen in konstanter Zeit je Vergleich, ohne frühen Abbruch."""
@@ -131,7 +159,11 @@ class BridgeServer(ThreadingHTTPServer):
 
     def handle_error(self, request, client_address) -> None:
         # Kein Traceback ins Log (Ausnahmetexte könnten Inhalte tragen), nur Art und Ort.
-        art, _, tb = sys.exc_info()
+        art, wert, tb = sys.exc_info()
+        if isinstance(wert, OSError):
+            # Abgebrochene Verbindung, TLS-Fehler nach dem Handshake o. ä.: kein Fehler der Bridge.
+            log.info("Verbindung abgebrochen", extra={"felder": {"art": art.__name__}})
+            return
         ort = traceback.extract_tb(tb)[-1] if tb else None
         log.error(
             "interner Fehler",
@@ -163,19 +195,117 @@ class _Lesefrist(io.RawIOBase):
         return self._sock.recv_into(puffer)
 
 
+def _rahmen(kopf: http.client.HTTPMessage) -> tuple[int | None, HTTPStatus | None]:
+    """Länge des Bodys aus dem Kopf, streng nach RFC 9112 Abschnitt 6.3 und 5.2 sowie RFC 9110
+    Abschnitt 8.6 (doppelte Längen darf der Empfänger als ungültig ablehnen); ``(laenge, fehler)``.
+
+    Mehrdeutige Anfragen weist die Bridge vor dem Lesen des Bodys zurück, statt wie
+    ``http.server`` den ersten von mehreren Werten zu nehmen: Ein Proxy davor könnte einen
+    anderen nehmen. Dazu zählen doppelte ``Content-Length`` oder ``Content-Type``, eine Länge
+    aus anderem als ASCII-Ziffern, ``Transfer-Encoding`` zusammen mit ``Content-Length``,
+    gefaltete Kopfzeilen (obs-fold) und Kopfzeilen, die der Parser nicht als solche erkennt
+    (z. B. ``Content-Length : 5``)."""
+    if kopf.defects or kopf.get_payload():
+        return None, HTTPStatus.BAD_REQUEST
+    if any("\r" in wert or "\n" in wert for wert in kopf.values()):
+        return None, HTTPStatus.BAD_REQUEST
+    laengen = kopf.get_all("Content-Length") or []
+    if len(laengen) > 1 or len(kopf.get_all("Content-Type") or []) > 1:
+        return None, HTTPStatus.BAD_REQUEST
+    if "Transfer-Encoding" in kopf:
+        return None, HTTPStatus.BAD_REQUEST if laengen else HTTPStatus.LENGTH_REQUIRED
+    if not laengen:
+        return None, None
+    if not _LAENGE.fullmatch(laengen[0]):
+        return None, HTTPStatus.BAD_REQUEST
+    # Führende Nullen sind erlaubt; mehr als 18 Stellen sind ohnehin zu groß (und int() lehnt
+    # sehr lange Ziffernfolgen ab).
+    ziffern = laengen[0].lstrip("0") or "0"
+    return (int(ziffern) if len(ziffern) <= 18 else 10**18), None
+
+
+class KopfZuGross(http.client.HTTPException):
+    """Anfragezeile und Kopf überschreiten MAX_KOPF_BYTES oder MAX_KOPFZEILEN."""
+
+
+class _Kopfgrenze:
+    """Begrenzt, was http.server zeilenweise liest (Anfragezeile und Kopf), bevor es im
+    Speicher landet. ``read`` für den Body reicht es unverändert durch."""
+
+    def __init__(self, roh: io.BufferedReader):
+        self._roh = roh
+        self._rest = MAX_KOPF_BYTES
+        self._zeilen = 0
+
+    def readline(self, limit: int = -1) -> bytes:
+        # Höchstens ein Byte mehr als erlaubt: genug, um die Überschreitung zu erkennen.
+        hoechstens = self._rest + 1 if limit < 0 else min(limit, self._rest + 1)
+        zeile = self._roh.readline(hoechstens)
+        self._rest -= len(zeile)
+        self._zeilen += 1
+        # Anfragezeile + Kopfzeilen + Leerzeile am Ende
+        if self._rest < 0 or self._zeilen > MAX_KOPFZEILEN + 2:
+            raise KopfZuGross("Anfragezeile und Kopf zu groß")
+        return zeile
+
+    def read(self, n: int = -1) -> bytes:
+        return self._roh.read(n)
+
+    def close(self) -> None:
+        self._roh.close()
+
+
 class Handler(BaseHTTPRequestHandler):
     server: BridgeServer
     timeout = SOCKET_TIMEOUT_S
     _body_gelesen = False
     _verwerfen_bis = MAX_BODY
+    _abgebrochen = False
+    # Aus dem Kopf (``_rahmen``); ohne gültigen Kopf bleibt die Länge unbekannt.
+    _laenge: int | None = None
+    _rahmen_fehler: HTTPStatus | None = None
 
     def setup(self) -> None:
-        super().setup()
-        # Kopf (http.server) und Body (unten) lesen über die Frist; läuft sie ab, endet das
-        # Lesen mit TimeoutError, und http.server schließt die Verbindung ohne Antwort.
-        self.rfile.close()
+        # Eine Frist für TLS-Handshake, Kopf (http.server) und Body (unten). Läuft sie ab,
+        # endet das Lesen mit TimeoutError, und die Verbindung schließt ohne Antwort.
         frist = time.monotonic() + LESEFRIST_S
-        self.rfile = io.BufferedReader(_Lesefrist(self.connection, frist, self.timeout))
+        if isinstance(self.request, ssl.SSLSocket):
+            try:
+                handshake(self.request, frist)
+            except OSError:  # auch ssl.SSLError und TimeoutError
+                self._abgebrochen = True
+                self.server._abweisung_melden("tls")
+        super().setup()
+        self.rfile.close()
+        roh = io.BufferedReader(_Lesefrist(self.connection, frist, self.timeout))
+        self.rfile = _Kopfgrenze(roh)
+
+    def handle(self) -> None:
+        if not self._abgebrochen:
+            super().handle()
+
+    def handle_one_request(self) -> None:
+        try:
+            super().handle_one_request()
+        except KopfZuGross:
+            # Hier landet nur eine zu lange Anfragezeile; einen zu großen Kopf beantwortet
+            # http.server selbst mit 431 (parse_request fängt HTTPException).
+            self.close_connection = True
+            self.requestline = self.request_version = self.command = ""
+            self._antwort(HTTPStatus.REQUEST_URI_TOO_LONG)
+
+    def parse_request(self) -> bool:
+        """Nach dem Kopf und vor jedem Lesen des Bodys: mehrdeutige Anfragen mit ``400``
+        (bzw. ``411`` bei ``Transfer-Encoding`` ohne Länge) beantworten und schließen."""
+        if not super().parse_request():
+            return False
+        self._laenge, self._rahmen_fehler = _rahmen(self.headers)
+        if self._rahmen_fehler is None:
+            return True
+        abweisung = {"status": int(self._rahmen_fehler), "grund": "kopf"}
+        log.info("abgewiesen", extra={"felder": abweisung})
+        self._antwort(self._rahmen_fehler)
+        return False
 
     def version_string(self) -> str:
         return "alertbridge"
@@ -224,22 +354,21 @@ class Handler(BaseHTTPRequestHandler):
         self._antwort(status, "ok" if status == HTTPStatus.OK else None)
 
     def _webhook(self, route: Route, felder: dict[str, object]) -> HTTPStatus:
+        # Kopf eindeutig (parse_request); Content-Type und Content-Length höchstens einmal.
         art = self.headers.get("Content-Type", "").split(";")[0].strip().lower()
         if art != "application/json":
             return HTTPStatus.UNSUPPORTED_MEDIA_TYPE
-        laenge = self.headers.get("Content-Length")
-        if "Transfer-Encoding" in self.headers or laenge is None:
+        laenge = self._laenge
+        if laenge is None:
             return HTTPStatus.LENGTH_REQUIRED
-        if not laenge.isdigit():
-            return HTTPStatus.BAD_REQUEST
-        if int(laenge) > MAX_BODY:
+        if laenge > MAX_BODY:
             return HTTPStatus.REQUEST_ENTITY_TOO_LARGE
         self._body_gelesen = True
         try:
-            roh = self.rfile.read(int(laenge))
+            roh = self.rfile.read(laenge)
         except TimeoutError:
             return HTTPStatus.REQUEST_TIMEOUT
-        if len(roh) < int(laenge):
+        if len(roh) < laenge:
             return HTTPStatus.BAD_REQUEST
         try:
             nutzlast = json.loads(roh.decode("utf-8"))
@@ -258,15 +387,13 @@ class Handler(BaseHTTPRequestHandler):
         felder["zeichen"] = len(text)
         felder["stuecke"] = len(stuecke)
         paare = [(s, formatting.markdown_zu_klartext(s)) for s in stuecke]
+        # Rainbow-Nachrichten-IDs erscheinen nirgends im Log, auch nicht auf DEBUG (nur ihre
+        # Anzahl): Zur Fehlersuche genügen Zeit, Route und Status.
         try:
-            felder["nachrichten"] = self.server.sender.senden(
-                route.bubble, paare, route.dringlichkeit
-            )
+            nachrichten = self.server.sender.senden(route.bubble, paare, route.dringlichkeit)
         except Sendefehler as e:
             felder["fehler"] = str(e)
             felder["gesendet"] = f"{len(e.gesendet)}/{len(stuecke)}"
-            if e.gesendet:
-                felder["nachrichten"] = e.gesendet
             if e.status is not None:
                 felder["rainbow_status"] = e.status
             if e.code is not None:
@@ -276,6 +403,7 @@ class Handler(BaseHTTPRequestHandler):
             if isinstance(e, Zeitueberschreitung):
                 return HTTPStatus.GATEWAY_TIMEOUT
             return HTTPStatus.BAD_GATEWAY
+        felder["nachrichten"] = len(nachrichten)
         return HTTPStatus.OK
 
     def _pfad(self) -> str:
@@ -284,12 +412,13 @@ class Handler(BaseHTTPRequestHandler):
     def _rest_verwerfen(self) -> None:
         """Ungelesenen Body verwerfen: Schließt der Server mit ungelesenen Daten, sendet das
         Betriebssystem ein RST, und der Absender sieht einen Abbruch statt der Antwort.
-        Ohne gültiges Token nur bis ``MAX_BODY``; die Lesefrist gilt auch hier."""
-        laenge = self.headers.get("Content-Length", "") if getattr(self, "headers", None) else ""
-        if self._body_gelesen or not laenge.isdigit() or int(laenge) > self._verwerfen_bis:
+        Ohne gültiges Token nur bis ``MAX_BODY``; die Lesefrist gilt auch hier. Bei
+        mehrdeutigem Kopf ist die Länge unbekannt; dann wird nichts gelesen."""
+        laenge = self._laenge
+        if self._body_gelesen or laenge is None or laenge > self._verwerfen_bis:
             return
         self._body_gelesen = True
-        rest = int(laenge)
+        rest = laenge
         try:
             while rest > 0 and (teil := self.rfile.read(min(rest, MAX_BODY))):
                 rest -= len(teil)

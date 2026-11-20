@@ -2,23 +2,29 @@
 # SPDX-License-Identifier: MIT
 # Liest die Build-Argumente aus ihrer jeweils einzigen Quelle und schreibt sie nach
 # $GITHUB_OUTPUT: Python-Version aus .python-version, Version aus src/alertbridge/__init__.py,
-# Commit (7 Zeichen) aus $GITHUB_SHA. Mit Tag als Argument wird zusätzlich geprüft, dass er
-# v<VERSION> (Release) oder v<VERSION>-rc.<n> (Vorabversion) lautet.
+# Commit aus $GITHUB_SHA (7 Zeichen für /healthz, voll fürs Label revision). Mit Tag als
+# Argument wird zusätzlich geprüft, dass er v<VERSION> (Release) oder v<VERSION>-rc.<n>
+# (Vorabversion) lautet.
 set -euo pipefail
 
 python=$(tr -d '[:space:]' < .python-version)
 version=$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' src/alertbridge/__init__.py)
 commit=${GITHUB_SHA:0:7}
-if [ -z "$python" ] || [ -z "$version" ] || [ ${#commit} -ne 7 ]; then
-  echo "::error::Build-Argumente unvollständig (Python '$python', Version '$version', Commit '$commit')"
-  exit 1
-fi
+revision=${GITHUB_SHA:-}
+# Streng nach Format, denn die Werte stammen aus dem Repository (also auch aus einem PR) und
+# landen in Build-Argumenten, Image-Tags und Release-Notizen. Ausgegeben wird bei einem
+# Verstoß nur, welcher Wert nicht passt, nicht der Wert selbst.
+x_y_z='^[0-9]+\.[0-9]+\.[0-9]+$'
+[[ $python =~ $x_y_z ]] || { echo "::error::.python-version ist nicht x.y.z"; exit 1; }
+[[ $version =~ $x_y_z ]] || { echo "::error::__version__ ist nicht x.y.z"; exit 1; }
+[[ $revision =~ ^[0-9a-f]{40}$ ]] || { echo "::error::GITHUB_SHA ist kein voller Commit-Hash"; exit 1; }
 {
   echo "python=$python"
   echo "version=$version"
   echo "commit=$commit"
+  echo "revision=$revision"
 } >> "${GITHUB_OUTPUT:-/dev/null}"
-echo "PYTHON_VERSION=$python VERSION=$version GIT_COMMIT=$commit"
+echo "PYTHON_VERSION=$python VERSION=$version GIT_COMMIT=$commit REVISION=$revision"
 
 if [ $# -ge 1 ]; then
   tag=$1

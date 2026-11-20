@@ -1,0 +1,21 @@
+# SPDX-License-Identifier: MIT
+# Zertifikat für den Eingang der Bridge über cert-manager (Voraussetzung: cert-manager und ein
+# Issuer der internen CA). cert-manager legt das Secret southbyte-alertbridge-tls an (Typ
+# kubernetes.io/tls: tls.crt, tls.key, ca.crt) und erneuert es vor Ablauf; die Bridge lädt
+# das erneuerte Zertifikat ohne Neustart. Absender müssen der CA des Issuers vertrauen.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: southbyte-alertbridge-tls
+spec:
+  secretName: southbyte-alertbridge-tls
+  dnsNames:
+    - southbyte-alertbridge.<namespace>.svc
+    - southbyte-alertbridge.<namespace>.svc.cluster.local
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
+  issuerRef:
+    name: <Issuer der internen CA>
+    kind: ClusterIssuer

@@ -1,0 +1,249 @@
+# SPDX-License-Identifier: MIT
+# Ausnahmen für die Release-Schwelle der CI: Funde ab "high" lassen den Lauf scheitern, mit
+# oder ohne verfügbaren Fix, außer sie stehen hier. Ablauf und Regeln: docs/betrieb.md,
+# Abschnitt 11. Jede Regel bindet CVE, Fix-Status, Paketnamen, installierte Version und
+# Pakettyp (alle Felder müssen passen). Ändert sich die Version (neues Basis-Image) oder der
+# Fix-Status (Debian liefert einen Fix), greift sie nicht mehr, und der Fund meldet sich
+# wieder. tests/test_workflow.py lässt die CI nach dem Prüfdatum scheitern.
+# Stand der Bewertung: 2026-11-20, Grype 0.118.0 (wie scan-action v7.4.2) mit Datenbank vom
+# 2026-11-20 auf der SBOM von Syft 1.54.0 je Plattform; Basis-Image python:3.14.10-slim
+# (Digest im Dockerfile). amd64 und arm64 ergeben dieselben Bindungen.
+ignore:
+  - vulnerability: CVE-2025-69720
+    fix-state: wont-fix
+    package:
+      name: "^(libncursesw6|libtinfo6|ncurses\\-base|ncurses\\-bin)$"
+      version: "6.5+20250216-2"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: Werkzeug infocmp aus ncurses; wird nie aufgerufen. Quelle: Debian Security Tracker, trixie: offen, no-dsa (Minor issue), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2027-02-18"
+  - vulnerability: CVE-2026-102010
+    fix-state: wont-fix
+    package:
+      name: "^(gcc\\-14\\-base|libgcc\\-s1|libstdc\\+\\+6)$"
+      version: "14.2.0-19"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: erase_if auf priority_queue in libstdc++; CPython und die Bridge enthalten keinen C++-Code, der es nutzt. Quelle: Debian Security Tracker, trixie: offen, no-dsa (Minor issue), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2027-02-18"
+  - vulnerability: CVE-2026-107493
+    fix-state: not-fixed
+    package:
+      name: "^(libssl3t64|openssl|openssl\\-provider\\-legacy)$"
+      version: "3.5.7-1~deb13u3"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: PEM_X509_INFO_read_bio_ex nur, wenn die Anwendung einen eigenen Stack übergibt und das Lesen scheitert. Die Bridge nutzt OpenSSL nur über das ssl-Modul von Python: TLS 1.2/1.3 über TCP, X.509-Prüfung, PEM aus Dateien des Betreibers. PEM-Dateien kommen nur vom Betreiber, nicht über das Netz. Quelle: Debian Security Tracker, trixie: offen, noch kein Fix (kein no-dsa), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2026-12-04"
+  - vulnerability: CVE-2026-107496
+    fix-state: not-fixed
+    package:
+      name: "^(libssl3t64|openssl|openssl\\-provider\\-legacy)$"
+      version: "3.5.7-1~deb13u3"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: CMS_encrypt. Die Bridge nutzt OpenSSL nur über das ssl-Modul von Python: TLS 1.2/1.3 über TCP, X.509-Prüfung, PEM aus Dateien des Betreibers. CMS kommt darin nicht vor. Quelle: Debian Security Tracker, trixie: offen, noch kein Fix (kein no-dsa), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2026-12-04"
+  - vulnerability: CVE-2026-119170
+    fix-state: fixed
+    package:
+      name: "^(python)$"
+      version: "3.14.10"
+      type: binary
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: hashlib nur mit OpenSSL im FIPS-Modus, den das Image nicht nutzt. Quelle: Python Security Advisory, behoben in 3.14.11; noch kein Image auf Docker Hub, Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2026-12-04"
+  - vulnerability: CVE-2026-119373
+    fix-state: wont-fix
+    package:
+      name: "^(libsqlite3\\-0)$"
+      version: "3.46.1-7+deb13u2"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: SQLite FTS5; die Bridge importiert sqlite3 nicht. Quelle: Debian Security Tracker, trixie: offen, no-dsa (Minor issue), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2027-02-18"
+  - vulnerability: CVE-2026-119374
+    fix-state: wont-fix
+    package:
+      name: "^(libsqlite3\\-0)$"
+      version: "3.46.1-7+deb13u2"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: SQLite FTS5; die Bridge importiert sqlite3 nicht. Quelle: Debian Security Tracker, trixie: offen, no-dsa (Minor issue), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2027-02-18"
+  - vulnerability: CVE-2026-119379
+    fix-state: wont-fix
+    package:
+      name: "^(libsqlite3\\-0)$"
+      version: "3.46.1-7+deb13u2"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: SQLite-Session-Erweiterung; die Bridge importiert sqlite3 nicht. Quelle: Debian Security Tracker, trixie: offen, no-dsa (Minor issue), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2027-02-18"
+  - vulnerability: CVE-2026-124709
+    fix-state: not-fixed
+    package:
+      name: "^(libssl3t64|openssl|openssl\\-provider\\-legacy)$"
+      version: "3.5.7-1~deb13u3"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: QUIC-Server. Die Bridge nutzt OpenSSL nur über das ssl-Modul von Python: TLS 1.2/1.3 über TCP, X.509-Prüfung, PEM aus Dateien des Betreibers. QUIC kommt darin nicht vor. Quelle: Debian Security Tracker, trixie: offen, noch kein Fix (kein no-dsa), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2026-12-04"
+  - vulnerability: CVE-2026-19499
+    fix-state: wont-fix
+    package:
+      name: "^(libc\\-bin|libc6)$"
+      version: "2.41-12+deb13u4"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: strfmon in glibc; von Python und der Bridge nicht aufgerufen. Quelle: Debian Security Tracker, trixie: offen, no-dsa (Minor issue), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2027-02-18"
+  - vulnerability: CVE-2026-5435
+    fix-state: wont-fix
+    package:
+      name: "^(libc\\-bin|libc6)$"
+      version: "2.41-12+deb13u4"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: veraltete ns_printrr/fp_nquery in glibc; nicht aufgerufen. Quelle: Debian Security Tracker, trixie: offen, no-dsa (Minor issue), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2027-02-18"
+  - vulnerability: CVE-2026-54369
+    fix-state: wont-fix
+    package:
+      name: "^(libacl1)$"
+      version: "2.3.2-2+b1"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: pfadbasierte ACL-Funktionen von libacl; nutzt die Bridge nicht, lokaler Angreifer nötig. Quelle: Debian Security Tracker, trixie: offen, no-dsa (Fix erst per Point-Release), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2027-02-18"
+  - vulnerability: CVE-2026-54370
+    fix-state: wont-fix
+    package:
+      name: "^(libacl1)$"
+      version: "2.3.2-2+b1"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: TOCTOU in libacl; nutzt die Bridge nicht, lokaler Angreifer nötig. Quelle: Debian Security Tracker, trixie: offen, no-dsa (Fix erst per Point-Release), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2027-02-18"
+  - vulnerability: CVE-2026-76642
+    fix-state: wont-fix
+    package:
+      name: "^(bsdutils)$"
+      version: "1:2.41.5-0+deb13u1"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: mount-Helfer von util-linux, lokaler Angreifer nötig; nie aufgerufen, Container ohne Capabilities und mit no-new-privileges. Quelle: Debian Security Tracker, trixie: offen, no-dsa (Minor issue), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2027-02-18"
+  - vulnerability: CVE-2026-76642
+    fix-state: wont-fix
+    package:
+      name: "^(login)$"
+      version: "1:4.16.0-2+really2.41.5-0+deb13u1"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: mount-Helfer von util-linux, lokaler Angreifer nötig; nie aufgerufen, Container ohne Capabilities und mit no-new-privileges. Quelle: Debian Security Tracker, trixie: offen, no-dsa (Minor issue), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2027-02-18"
+  - vulnerability: CVE-2026-76642
+    fix-state: wont-fix
+    package:
+      name: "^(libblkid1|liblastlog2\\-2|libmount1|libsmartcols1|libuuid1|mount|util\\-linux)$"
+      version: "2.41.5-0+deb13u1"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: mount-Helfer von util-linux, lokaler Angreifer nötig; nie aufgerufen, Container ohne Capabilities und mit no-new-privileges. Quelle: Debian Security Tracker, trixie: offen, no-dsa (Minor issue), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2027-02-18"
+  - vulnerability: CVE-2026-78408
+    fix-state: wont-fix
+    package:
+      name: "^(bsdutils)$"
+      version: "1:2.41.5-0+deb13u1"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: nsenter aus util-linux; nie aufgerufen, Container ohne Capabilities. Quelle: Debian Security Tracker, trixie: offen, no-dsa (Minor issue), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2027-02-18"
+  - vulnerability: CVE-2026-78408
+    fix-state: wont-fix
+    package:
+      name: "^(login)$"
+      version: "1:4.16.0-2+really2.41.5-0+deb13u1"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: nsenter aus util-linux; nie aufgerufen, Container ohne Capabilities. Quelle: Debian Security Tracker, trixie: offen, no-dsa (Minor issue), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2027-02-18"
+  - vulnerability: CVE-2026-78408
+    fix-state: wont-fix
+    package:
+      name: "^(libblkid1|liblastlog2\\-2|libmount1|libsmartcols1|libuuid1|mount|util\\-linux)$"
+      version: "2.41.5-0+deb13u1"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: nsenter aus util-linux; nie aufgerufen, Container ohne Capabilities. Quelle: Debian Security Tracker, trixie: offen, no-dsa (Minor issue), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2027-02-18"
+  - vulnerability: CVE-2026-78409
+    fix-state: wont-fix
+    package:
+      name: "^(bsdutils)$"
+      version: "1:2.41.5-0+deb13u1"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: mount-Option X-mount.subdir aus util-linux; nie aufgerufen, Container ohne Capabilities. Quelle: Debian Security Tracker, trixie: offen, no-dsa (Minor issue), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2027-02-18"
+  - vulnerability: CVE-2026-78409
+    fix-state: wont-fix
+    package:
+      name: "^(login)$"
+      version: "1:4.16.0-2+really2.41.5-0+deb13u1"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: mount-Option X-mount.subdir aus util-linux; nie aufgerufen, Container ohne Capabilities. Quelle: Debian Security Tracker, trixie: offen, no-dsa (Minor issue), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2027-02-18"
+  - vulnerability: CVE-2026-78409
+    fix-state: wont-fix
+    package:
+      name: "^(libblkid1|liblastlog2\\-2|libmount1|libsmartcols1|libuuid1|mount|util\\-linux)$"
+      version: "2.41.5-0+deb13u1"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: mount-Option X-mount.subdir aus util-linux; nie aufgerufen, Container ohne Capabilities. Quelle: Debian Security Tracker, trixie: offen, no-dsa (Minor issue), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2027-02-18"
+  - vulnerability: CVE-2026-78410
+    fix-state: wont-fix
+    package:
+      name: "^(bsdutils)$"
+      version: "1:2.41.5-0+deb13u1"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: Bind-Mounts aus fstab (util-linux, SUID); nie aufgerufen, SUID wirkt nicht (no-new-privileges). Quelle: Debian Security Tracker, trixie: offen, no-dsa (Minor issue), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2027-02-18"
+  - vulnerability: CVE-2026-78410
+    fix-state: wont-fix
+    package:
+      name: "^(login)$"
+      version: "1:4.16.0-2+really2.41.5-0+deb13u1"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: Bind-Mounts aus fstab (util-linux, SUID); nie aufgerufen, SUID wirkt nicht (no-new-privileges). Quelle: Debian Security Tracker, trixie: offen, no-dsa (Minor issue), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2027-02-18"
+  - vulnerability: CVE-2026-78410
+    fix-state: wont-fix
+    package:
+      name: "^(libblkid1|liblastlog2\\-2|libmount1|libsmartcols1|libuuid1|mount|util\\-linux)$"
+      version: "2.41.5-0+deb13u1"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: Bind-Mounts aus fstab (util-linux, SUID); nie aufgerufen, SUID wirkt nicht (no-new-privileges). Quelle: Debian Security Tracker, trixie: offen, no-dsa (Minor issue), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2027-02-18"
+  - vulnerability: CVE-2026-82560
+    fix-state: wont-fix
+    package:
+      name: "^(perl\\-base)$"
+      version: "5.40.1-6+deb13u1"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: Pod::Text in perl-base; die Bridge startet kein Perl. Quelle: Debian Security Tracker, trixie: offen, no-dsa (Minor issue), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2027-02-18"
+  - vulnerability: CVE-2026-84243
+    fix-state: wont-fix
+    package:
+      name: "^(libc\\-bin|libc6)$"
+      version: "2.41-12+deb13u4"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: gettext mit LANGUAGE in glibc; die Umgebung des Containers setzt nur der Betreiber. Quelle: Debian Security Tracker, trixie: offen, no-dsa (Minor issue), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2027-02-18"
+  - vulnerability: CVE-2026-84786
+    fix-state: not-fixed
+    package:
+      name: "^(libssl3t64|openssl|openssl\\-provider\\-legacy)$"
+      version: "3.5.7-1~deb13u3"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: TLS-Client mit DANE. Die Bridge nutzt OpenSSL nur über das ssl-Modul von Python: TLS 1.2/1.3 über TCP, X.509-Prüfung, PEM aus Dateien des Betreibers. DANE ist dort nicht eingeschaltet. Quelle: Debian Security Tracker, trixie: offen, noch kein Fix (kein no-dsa), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2026-12-04"
+  - vulnerability: CVE-2026-85091
+    fix-state: fixed
+    package:
+      name: "^(zlib1g)$"
+      version: "1:1.3.dfsg+really1.3.1-1+b1"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: gzwrite in zlib; die Bridge schreibt keine gz-Dateien. Quelle: Debian Security Tracker, trixie: behoben in 1:1.3.dfsg+really1.3.1-1+deb13u1; Basis-Image noch nicht neu gebaut (Digest auf Docker Hub unverändert), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2026-12-04"
+  - vulnerability: CVE-2026-88823
+    fix-state: not-fixed
+    package:
+      name: "^(libssl3t64|openssl|openssl\\-provider\\-legacy)$"
+      version: "3.5.7-1~deb13u3"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: AES-GCM-SIV (leere AAD). Die Bridge nutzt OpenSSL nur über das ssl-Modul von Python: TLS 1.2/1.3 über TCP, X.509-Prüfung, PEM aus Dateien des Betreibers. AES-GCM-SIV ist keine TLS-Cipher-Suite und wird nicht aufgerufen. Quelle: Debian Security Tracker, trixie: offen, noch kein Fix (kein no-dsa), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2026-12-04"
+  - vulnerability: CVE-2026-9538
+    fix-state: wont-fix
+    package:
+      name: "^(perl\\-base)$"
+      version: "5.40.1-6+deb13u1"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: Archive::Tar in perl-base; die Bridge startet kein Perl. Quelle: Debian Security Tracker, trixie: offen, no-dsa (postponed), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2027-02-18"
+  - vulnerability: CVE-2026-95619
+    fix-state: wont-fix
+    package:
+      name: "^(gcc\\-14\\-base|libgcc\\-s1|libstdc\\+\\+6)$"
+      version: "14.2.0-19"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: aligned operator new in libstdc++; CPython und die Bridge enthalten keinen C++-Code, der es nutzt. Quelle: Debian Security Tracker, trixie: offen, no-dsa (Minor issue), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2027-02-18"
+  - vulnerability: CVE-2026-95691
+    fix-state: not-fixed
+    package:
+      name: "^(libssl3t64|openssl|openssl\\-provider\\-legacy)$"
+      version: "3.5.7-1~deb13u3"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: QUIC (CRYPTO-Frame). Die Bridge nutzt OpenSSL nur über das ssl-Modul von Python: TLS 1.2/1.3 über TCP, X.509-Prüfung, PEM aus Dateien des Betreibers. QUIC kommt darin nicht vor. Quelle: Debian Security Tracker, trixie: offen, noch kein Fix (kein no-dsa), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2026-12-04"
+  - vulnerability: CVE-2026-95692
+    fix-state: not-fixed
+    package:
+      name: "^(libssl3t64|openssl|openssl\\-provider\\-legacy)$"
+      version: "3.5.7-1~deb13u3"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: AES-GCM-SIV (kurze IV). Die Bridge nutzt OpenSSL nur über das ssl-Modul von Python: TLS 1.2/1.3 über TCP, X.509-Prüfung, PEM aus Dateien des Betreibers. AES-GCM-SIV ist keine TLS-Cipher-Suite und wird nicht aufgerufen. Quelle: Debian Security Tracker, trixie: offen, noch kein Fix (kein no-dsa), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2026-12-04"

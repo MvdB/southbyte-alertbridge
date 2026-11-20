@@ -23,25 +23,74 @@ spec:
         runAsNonRoot: true
         runAsUser: 10001
         runAsGroup: 10001
+        # Gruppe der eingehängten TLS-Dateien, damit sie nur für die Bridge lesbar sind.
+        fsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
       containers:
         - name: alertbridge
-          image: southbyte-alertbridge
+          # Platzhalter: Den geprüften Digest des Releases setzt das Overlay
+          # (deploy/k8s/beispiel-overlay, docs/betrieb.md). Ohne Overlay ist der Name ungültig,
+          # der Pod startet nicht (InvalidImageName), und es wird nichts gezogen; es läuft nie
+          # ein veränderlicher Tag.
+          image: southbyte-alertbridge@sha256:digest-im-overlay-setzen
           ports:
-            - name: http
+            - name: https
               containerPort: 8080
               protocol: TCP
-          # Optional aus der ConfigMap nur Werte, die weder geheim sind noch das Ziel der
-          # Zugangsdaten bestimmen; alles andere aus dem Secret (docs/betrieb.md). Bei
-          # gleichem Schlüssel gewinnt die letzte Quelle, also das Secret. BRIDGE_PORT muss zu
-          # containerPort passen; der Standard 8080 passt zu Probes und Service.
-          envFrom:
-            - configMapRef:
-                name: southbyte-alertbridge
-                optional: true
-            - secretRef:
-                name: southbyte-alertbridge
+          # Nur die benötigten Variablen, einzeln benannt: Weitere Schlüssel in Secret oder
+          # ConfigMap (z. B. SPIKE_*) erreichen den Container nicht, und die ConfigMap kann
+          # keine Variable setzen, die das Ziel der Zugangsdaten bestimmt.
+          env:
+            - name: BRIDGE_TLS_CERT
+              value: /tls/tls.crt
+            - name: BRIDGE_TLS_KEY
+              value: /tls/tls.key
+            - name: RAINBOW_HOST
+              valueFrom:
+                secretKeyRef: {name: southbyte-alertbridge, key: RAINBOW_HOST}
+            - name: RAINBOW_APP_ID
+              valueFrom:
+                secretKeyRef: {name: southbyte-alertbridge, key: RAINBOW_APP_ID}
+            - name: RAINBOW_APP_SECRET
+              valueFrom:
+                secretKeyRef: {name: southbyte-alertbridge, key: RAINBOW_APP_SECRET}
+            - name: RAINBOW_LOGIN
+              valueFrom:
+                secretKeyRef: {name: southbyte-alertbridge, key: RAINBOW_LOGIN}
+            - name: RAINBOW_PASSWORD
+              valueFrom:
+                secretKeyRef: {name: southbyte-alertbridge, key: RAINBOW_PASSWORD}
+            - name: BRIDGE_ROUTES
+              valueFrom:
+                secretKeyRef: {name: southbyte-alertbridge, key: BRIDGE_ROUTES}
+            - name: HTTPS_PROXY
+              valueFrom:
+                secretKeyRef: {name: southbyte-alertbridge, key: HTTPS_PROXY, optional: true}
+            - name: HTTP_PROXY
+              valueFrom:
+                secretKeyRef: {name: southbyte-alertbridge, key: HTTP_PROXY, optional: true}
+            - name: NO_PROXY
+              valueFrom:
+                secretKeyRef: {name: southbyte-alertbridge, key: NO_PROXY, optional: true}
+            - name: SSL_CERT_FILE
+              valueFrom:
+                secretKeyRef: {name: southbyte-alertbridge, key: SSL_CERT_FILE, optional: true}
+            - name: BRIDGE_LANG
+              valueFrom:
+                configMapKeyRef: {name: southbyte-alertbridge, key: BRIDGE_LANG, optional: true}
+            - name: BRIDGE_MAX_CHARS
+              valueFrom:
+                configMapKeyRef: {name: southbyte-alertbridge, key: BRIDGE_MAX_CHARS, optional: true}
+            - name: LOG_LEVEL
+              valueFrom:
+                configMapKeyRef: {name: southbyte-alertbridge, key: LOG_LEVEL, optional: true}
+          volumeMounts:
+            # Als Verzeichnis, nicht per subPath: Nur so kommt ein erneuertes Zertifikat an,
+            # und die Bridge lädt es ohne Neustart.
+            - name: tls
+              mountPath: /tls
+              readOnly: true
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -57,10 +106,18 @@ spec:
           readinessProbe:
             httpGet:
               path: /healthz
-              port: http
+              port: https
+              scheme: HTTPS
             periodSeconds: 10
           livenessProbe:
             httpGet:
               path: /healthz
-              port: http
+              port: https
+              scheme: HTTPS
             periodSeconds: 20
+      volumes:
+        # Secret vom Typ kubernetes.io/tls (tls.crt, tls.key), z. B. von cert-manager.
+        - name: tls
+          secret:
+            secretName: southbyte-alertbridge-tls
+            defaultMode: 0440

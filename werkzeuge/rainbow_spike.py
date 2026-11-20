@@ -2,8 +2,10 @@
 """Rainbow-S2S-Spike (Phase 0): beantwortet die Fragen 1–11 an der echten Plattform.
 
 Wegwerf-Werkzeug, nur Standardbibliothek. Zugangsdaten kommen ausschließlich aus
-Umgebungsvariablen, auf Wunsch aus der ``.env`` im Projektverzeichnis (Vorlage
-``env.example``; bereits gesetzte Variablen haben Vorrang). Das Format entspricht
+Umgebungsvariablen, auf Wunsch aus der ``.env`` im Projektverzeichnis (bereits gesetzte
+Variablen haben Vorrang). Die RAINBOW_*-Zeilen wie in ``env.example``; die SPIKE_*-Zeilen
+stehen nur in dieser lokalen ``.env``, nie in der Laufzeit-Konfiguration der Bridge
+(``alertbridge.env`` bzw. Kubernetes-Secret). Das Format entspricht
 ``docker run --env-file`` und ``kubectl create secret --from-env-file``: ``NAME=wert``,
 ohne Anführungszeichen. Das Protokoll unter ``lokal/`` enthält keine Geheimnisse;
 IDs erscheinen dort als stabile Aliase (``cnx#1``, ``bubble#test`` …).

@@ -3,11 +3,17 @@
 
 import ipaddress
 import socket
+from pathlib import Path
 
 import pytest
-from testdaten import ENV, NetzZugriff
+from testdaten import ENV, NetzZugriff, zertifikate
 
 from alertbridge import config
+
+
+@pytest.fixture(scope="session")
+def tls_dateien(tmp_path_factory) -> Path:
+    return zertifikate(tmp_path_factory.mktemp("tls"))
 
 
 def _loopback(host: object) -> bool:

@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: MIT
+# Egress nur zum Proxy des Hauses, zusätzlich zur Policy der Basis (nur DNS); NetworkPolicies
+# addieren sich. Eine eigene Ressource statt eines Patches: Bleibt hier ein Platzhalter stehen,
+# lehnt Kubernetes nur diese Policy ab, und die Basis-Policy bleibt wirksam.
+# Eine NetworkPolicy kennt keine DNS-Namen: Gebraucht wird die IP-Adresse (bzw. das Netz) des
+# Proxys und sein Port. HTTPS_PROXY im Secret muss auf denselben Proxy zeigen.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: southbyte-alertbridge-egress-proxy
+  labels:
+    app.kubernetes.io/name: southbyte-alertbridge
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: southbyte-alertbridge
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - ipBlock:
+            cidr: <Proxy-IP>/32
+      ports:
+        - port: <Proxy-Port>
+          protocol: TCP

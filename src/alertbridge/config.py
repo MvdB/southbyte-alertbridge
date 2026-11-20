@@ -20,6 +20,13 @@ LOG_STUFEN = ("DEBUG", "INFO", "WARNING", "ERROR")
 # Dringlichkeit je Route, benannt wie in der englischen Rainbow-Oberfläche (deutsch: Standard,
 # Information, Wichtig, Notfall); die Umsetzung steht in rainbow.py.
 DRINGLICHKEITEN = ("standard", "information", "important", "emergency")
+# Der Eingang läuft per TLS (Zertifikat und Schlüssel als PEM-Dateien). Ohne TLS startet die
+# Bridge nur ausdrücklich, und zwar
+#   lokal: nur auf 127.0.0.1, für die Entwicklung auf dem eigenen Rechner;
+#   mesh:  auf allen Schnittstellen, nur wenn ein Service-Mesh den Eingang verschlüsselt
+#          (Istio u. a. leiten an die Pod-IP weiter, nicht an Loopback). Ob das Mesh wirklich
+#          verschlüsselt, kann die Bridge nicht prüfen; das bleibt Pflicht des Betreibers.
+OHNE_TLS = {"lokal": "127.0.0.1", "mesh": ""}
 
 _HOST = re.compile(r"[A-Za-z0-9.-]+(:[0-9]{1,5})?")
 _OHNE_DOPPELPUNKT = re.compile(r"[^\s:]+")
@@ -57,10 +64,19 @@ class Konfig:
     sprache: str = "de"
     log_stufe: str = "INFO"
     commit: str = ""
+    tls_zertifikat: str = ""
+    tls_schluessel: str = ""
+    # "" (TLS an), "lokal" oder "mesh"
+    ohne_tls: str = ""
 
     @property
     def version(self) -> str:
         return versionstext(self.commit)
+
+    @property
+    def adresse(self) -> str:
+        """Adresse, auf der der Eingang lauscht: mit TLS und für ``mesh`` alle Schnittstellen."""
+        return OHNE_TLS.get(self.ohne_tls, "")
 
 
 def versionstext(commit: str) -> str:
@@ -117,6 +133,18 @@ def laden(env: Mapping[str, str] = os.environ) -> Konfig:
     commit = lesen("GIT_COMMIT", pflicht=False)
     if commit and not _COMMIT.fullmatch(commit):
         fehler.append("GIT_COMMIT muss ein Commit-Hash (7–40 Hex-Zeichen) sein")
+    tls_zertifikat = lesen("BRIDGE_TLS_CERT", pflicht=False)
+    tls_schluessel = lesen("BRIDGE_TLS_KEY", pflicht=False)
+    ohne_tls = lesen("BRIDGE_OHNE_TLS", pflicht=False)
+    if ohne_tls and ohne_tls not in OHNE_TLS:
+        fehler.append("BRIDGE_OHNE_TLS ist lokal, mesh oder nicht gesetzt")
+        ohne_tls = ""
+    elif ohne_tls and (tls_zertifikat or tls_schluessel):
+        fehler.append("BRIDGE_OHNE_TLS widerspricht BRIDGE_TLS_CERT und BRIDGE_TLS_KEY")
+    elif not ohne_tls:
+        for name, wert in (("BRIDGE_TLS_CERT", tls_zertifikat), ("BRIDGE_TLS_KEY", tls_schluessel)):
+            if not wert:
+                fehler.append(f"{name} fehlt (ohne TLS nur mit BRIDGE_OHNE_TLS=lokal oder mesh)")
 
     if fehler:
         raise KonfigFehler("; ".join(fehler))
@@ -132,6 +160,9 @@ def laden(env: Mapping[str, str] = os.environ) -> Konfig:
         sprache=sprache,
         log_stufe=log_stufe,
         commit=commit,
+        tls_zertifikat=tls_zertifikat,
+        tls_schluessel=tls_schluessel,
+        ohne_tls=ohne_tls,
     )
 
 

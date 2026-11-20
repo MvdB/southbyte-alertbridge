@@ -7,6 +7,7 @@ import logging
 import os
 import signal
 import socket
+import ssl
 import subprocess
 import sys
 import time
@@ -37,9 +38,10 @@ def zeilen(ausgabe: str) -> list[dict]:
     return [json.loads(z) for z in ausgabe.splitlines() if z.strip()]
 
 
-def starten(port: int) -> subprocess.Popen:
+def starten(port: int, **zusatz: str) -> subprocess.Popen:
     # Ein nicht erreichbarer Rainbow-Host: Jeder Rainbow-Aufruf beim Start fiele auf.
-    env = umgebung(**{**ENV, "RAINBOW_HOST": "127.0.0.1:1", "BRIDGE_PORT": str(port)})
+    werte = {**ENV, "RAINBOW_HOST": "127.0.0.1:1", "BRIDGE_PORT": str(port), **zusatz}
+    env = umgebung(**{k: v for k, v in werte.items() if v is not None})
     return subprocess.Popen(
         [sys.executable, "-m", "alertbridge"],
         env=env,
@@ -90,10 +92,99 @@ def test_healthz_ohne_rainbow_aufruf_beim_start():
     finally:
         prozess.kill()
         ausgabe, fehler = prozess.communicate(timeout=10)
-    (start,) = zeilen(ausgabe)
+    start, ohne_tls = zeilen(ausgabe)
     assert start["ereignis"] == "gestartet"
     assert start["proxy"] in ("keiner", "HTTPS-Proxy", "HTTP-Proxy, auch für HTTPS")
+    assert start["tls"] == "aus"
+    assert (ohne_tls["ereignis"], ohne_tls["stufe"]) == ("Eingang ohne TLS", "WARNING")
+    # Ohne TLS für die Entwicklung: nur Loopback, nicht alle Schnittstellen.
+    assert ohne_tls["adresse"] == "127.0.0.1"
+    assert ohne_tls["grund"] == "BRIDGE_OHNE_TLS=lokal"
     assert fehler == ""
+
+
+def test_start_mit_tls(tls_dateien):
+    port = freier_port()
+    prozess = starten(
+        port,
+        BRIDGE_OHNE_TLS=None,
+        BRIDGE_TLS_CERT=str(tls_dateien / "bridge" / "tls.crt"),
+        BRIDGE_TLS_KEY=str(tls_dateien / "bridge" / "tls.key"),
+    )
+    kontext = ssl.create_default_context(cafile=str(tls_dateien / "ca" / "ca.crt"))
+    try:
+        ende = time.monotonic() + 15
+        while True:
+            try:
+                verbindung = http.client.HTTPSConnection(
+                    "127.0.0.1", port, context=kontext, timeout=2
+                )
+                verbindung.request("GET", "/healthz")
+                antwort = verbindung.getresponse()
+                assert (antwort.status, antwort.read().decode()) == (200, f"v{__version__}+abc1234")
+                break
+            except ConnectionRefusedError:
+                assert time.monotonic() < ende
+                time.sleep(0.1)
+    finally:
+        prozess.kill()
+        ausgabe, fehler = prozess.communicate(timeout=10)
+    (start,) = zeilen(ausgabe)
+    assert (start["ereignis"], start["tls"]) == ("gestartet", "an")
+    assert 89 <= start["tls_gueltig_tage"] <= 90
+    assert fehler == ""
+
+
+@pytest.fixture
+def logger_zuruecksetzen():
+    """main() richtet den Logger ``alertbridge`` neu ein; danach wieder wie vorher, sonst
+    sähe caplog in späteren Tests nichts mehr."""
+    log = logging.getLogger("alertbridge")
+    vorher = (list(log.handlers), log.propagate, log.level)
+    yield
+    log.handlers[:], log.propagate = vorher[0], vorher[1]
+    log.setLevel(vorher[2])
+
+
+def test_start_mit_abgelaufenem_zertifikat_endet_mit_exit_2(
+    tls_dateien, monkeypatch, capsys, logger_zuruecksetzen
+):
+    """Im Prozess, mit vorgestellter Uhr: Ein abgelaufenes Zertifikat nimmt die Bridge nicht."""
+    from alertbridge import __main__ as haupt
+    from alertbridge import tls as tls_modul
+
+    for name, wert in {**ENV, "RAINBOW_HOST": "127.0.0.1:1"}.items():
+        monkeypatch.setenv(name, wert)
+    monkeypatch.delenv("BRIDGE_OHNE_TLS")
+    monkeypatch.setenv("BRIDGE_TLS_CERT", str(tls_dateien / "bridge" / "tls.crt"))
+    monkeypatch.setenv("BRIDGE_TLS_KEY", str(tls_dateien / "bridge" / "tls.key"))
+    monkeypatch.setattr(tls_modul, "_jetzt", lambda: time.time() + 91 * 86400)
+    assert haupt.main() == 2
+    (zeile,) = zeilen(capsys.readouterr().out)
+    assert (zeile["ereignis"], zeile["stufe"]) == ("TLS-Zertifikat abgelaufen", "ERROR")
+    assert str(tls_dateien) not in json.dumps(zeile)
+
+
+def test_start_bricht_ab_wenn_das_zertifikat_fehlt(tmp_path):
+    fehlt = tmp_path / "geheimer-ordnername" / "tls.crt"
+    ergebnis = subprocess.run(
+        [sys.executable, "-m", "alertbridge"],
+        env=umgebung(
+            **{
+                **{k: v for k, v in ENV.items() if k != "BRIDGE_OHNE_TLS"},
+                "BRIDGE_TLS_CERT": str(fehlt),
+                "BRIDGE_TLS_KEY": str(fehlt),
+            }
+        ),
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=30,
+    )
+    assert ergebnis.returncode == 2
+    (zeile,) = zeilen(ergebnis.stdout)
+    assert (zeile["ereignis"], zeile["art"]) == ("TLS-Zertifikat nicht ladbar", "FileNotFoundError")
+    assert "geheimer-ordnername" not in ergebnis.stdout + ergebnis.stderr
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="SIGTERM gibt es unter Windows nicht")
@@ -108,7 +199,7 @@ def test_sigterm_beendet_geordnet():
         prozess.kill()
     assert prozess.returncode == 0
     ereignisse = [z["ereignis"] for z in zeilen(ausgabe)]
-    assert ereignisse == ["gestartet", "Signal empfangen", "beendet"]
+    assert ereignisse == ["gestartet", "Eingang ohne TLS", "Signal empfangen", "beendet"]
     assert fehler == ""
 
 
