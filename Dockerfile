@@ -3,7 +3,8 @@
 #
 # Bauen (Werte für die Build-Argumente siehe docs/betrieb.md):
 #   docker build --build-arg PYTHON_VERSION=<.python-version> --build-arg VERSION=<__version__> \
-#                --build-arg GIT_COMMIT=<7 Zeichen> -t southbyte-alertbridge .
+#                --build-arg GIT_COMMIT=<7 Zeichen> --build-arg REVISION=<voller Commit-Hash> \
+#                -t southbyte-alertbridge .
 #
 # Die Python-Version steht nur in .python-version. Der Digest gehört zu python:3.14.10-slim
 # (Multi-Arch-Index laut Docker Hub, Stand 2026-11-08). Die Prüfung unten bricht den Bau ab,
@@ -15,11 +16,14 @@ FROM python:${PYTHON_VERSION}-slim@sha256:9aaa474097d094040649f2162a627c0049b408
 ARG PYTHON_VERSION
 ARG VERSION
 ARG GIT_COMMIT=""
+# Voller Commit-Hash fürs Label: Damit lässt sich prüfen, dass Image und Kustomize-Basis
+# (ref=<Commit>) aus demselben Stand stammen. GIT_COMMIT (7 Zeichen) zeigt /healthz.
+ARG REVISION=""
 
 LABEL org.opencontainers.image.title="southbyte-alertbridge" \
       org.opencontainers.image.description="Slack-kompatible Incoming Webhooks in eine Bubble von Alcatel-Lucent Rainbow, nur ausgehend" \
       org.opencontainers.image.version="${VERSION}" \
-      org.opencontainers.image.revision="${GIT_COMMIT}" \
+      org.opencontainers.image.revision="${REVISION}" \
       org.opencontainers.image.source="https://github.com/MvdB/southbyte-alertbridge" \
       org.opencontainers.image.licenses="MIT"
 

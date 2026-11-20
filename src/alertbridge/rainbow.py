@@ -13,10 +13,12 @@ S2S-Endpunkte. Welche Endpunkte und Felder die Bridge nutzt: docs/rainbow-s2s.md
 """
 
 import base64
+import functools
 import hashlib
 import http.client
 import json
 import logging
+import socket
 import ssl
 import threading
 import time
@@ -126,31 +128,191 @@ def proxy_quelle() -> str:
 
 
 # SSL_CERT_FILE wirkt über den Standard-Kontext.
-_OPENER = urllib.request.build_opener(
-    urllib.request.ProxyHandler(proxies()),
-    urllib.request.HTTPSHandler(context=ssl.create_default_context()),
-    _KeineWeiterleitung,
-)
+_KONTEXT = ssl.create_default_context()
+_PROXIES = proxies()
+# Höchstens so viele Namensauflösungen gleichzeitig: Ein hängender Resolver bindet je Aufruf
+# einen Hilfsthread bis zu seinem eigenen Timeout. Sind alle Plätze belegt, scheitert der
+# Aufruf sofort, statt weitere Threads anzulegen.
+MAX_AUFLOESUNGEN = 4
+_AUFLOESUNGEN = threading.BoundedSemaphore(MAX_AUFLOESUNGEN)
+
+
+class _Frist:
+    """Gesamtfrist eines Aufrufs. Das Socket-Timeout begrenzt nur jede einzelne Pause; ein
+    Gegenüber, das Byte für Byte liefert, hielte den einen Sendekanal sonst beliebig lange.
+    - Namensauflösung: in einem Hilfsthread, gewartet wird höchstens die Restzeit (getaddrinfo
+      lässt sich nicht abbrechen; der Thread endet mit dem Resolver).
+    - Verbindungsaufbau: je Adresse höchstens die Restzeit.
+    - Danach beendet ein Timer zum Fristende jede TCP-Verbindung des Aufrufs (``shutdown`` auf
+      einer Kopie des Sockets): CONNECT zum Proxy, TLS-Handshake, Senden und Lesen enden dann
+      sofort."""
+
+    def __init__(self, sekunden: float):
+        self.abgelaufen = False
+        self._ende = time.monotonic() + max(0.0, sekunden)
+        self._lock = threading.Lock()
+        self._kopien: list[socket.socket] = []
+        self._timer = threading.Timer(max(0.0, sekunden), self._ablaufen)
+        self._timer.daemon = True
+        self._timer.start()
+
+    def rest(self) -> float:
+        """Restzeit; ``TimeoutError``, wenn nichts mehr übrig ist."""
+        rest = self._ende - time.monotonic()
+        if rest <= 0 or self.abgelaufen:
+            raise TimeoutError("Gesamtfrist überschritten")
+        return rest
+
+    def vorbei(self) -> bool:
+        return self.abgelaufen or time.monotonic() >= self._ende
+
+    def aufloesen(self, host: str, port: int) -> list:
+        ergebnis: list = []
+        fertig = threading.Event()
+        if not _AUFLOESUNGEN.acquire(blocking=False):
+            raise TimeoutError("Namensauflösung: zu viele hängende Auflösungen")
+
+        def nachschlagen() -> None:
+            try:
+                ergebnis.append(socket.getaddrinfo(host, port, 0, socket.SOCK_STREAM))
+            except BaseException as e:  # im Aufrufer erneut ausgelöst
+                ergebnis.append(e)
+            finally:
+                fertig.set()
+                _AUFLOESUNGEN.release()
+
+        try:
+            threading.Thread(target=nachschlagen, name="dns", daemon=True).start()
+        except BaseException:
+            _AUFLOESUNGEN.release()
+            raise
+        if not fertig.wait(self.rest()):
+            raise TimeoutError("Namensauflösung: Gesamtfrist überschritten")
+        if isinstance(ergebnis[0], BaseException):
+            raise ergebnis[0]
+        return ergebnis[0]
+
+    def verbinden(self, adresse: tuple, source_address=None) -> socket.socket:
+        """Wie ``socket.create_connection``, aber Auflösung und jeder Versuch in der Frist."""
+        fehler: OSError | None = None
+        for familie, art, proto, _, ziel in self.aufloesen(*adresse[:2]):
+            sock = socket.socket(familie, art, proto)
+            try:
+                self.ueberwachen(sock)
+                sock.settimeout(self.rest())
+                if source_address:
+                    sock.bind(source_address)
+                sock.connect(ziel)
+                return sock
+            except OSError as e:
+                sock.close()
+                fehler = e
+                if isinstance(e, TimeoutError):
+                    break
+        raise fehler or OSError("keine Adresse")
+
+    def ueberwachen(self, sock: socket.socket) -> None:
+        kopie = sock.dup()
+        with self._lock:
+            self._kopien.append(kopie)
+            if self.abgelaufen:
+                self._beenden(kopie)
+
+    @staticmethod
+    def _beenden(kopie: socket.socket) -> None:
+        try:
+            kopie.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass  # schon geschlossen
+
+    def _ablaufen(self) -> None:
+        with self._lock:
+            self.abgelaufen = True
+            for kopie in self._kopien:
+                self._beenden(kopie)
+
+    def aufraeumen(self) -> None:
+        self._timer.cancel()
+        with self._lock:
+            for kopie in self._kopien:
+                kopie.close()
+            self._kopien.clear()
+
+
+class _MitFrist:
+    """Meldet jede TCP-Verbindung, die ``http.client`` aufbaut, bei der Frist an."""
+
+    def __init__(self, *args, frist: _Frist, **kwargs):
+        super().__init__(*args, **kwargs)
+
+        def verbinden(adresse, timeout=None, source_address=None) -> socket.socket:
+            # Statt des Timeouts von urllib gilt die Restzeit der Frist.
+            return frist.verbinden(adresse, source_address)
+
+        # http.client setzt _create_connection im Konstruktor als Attribut der Instanz und
+        # ruft es mit (Adresse, Timeout, Quelladresse) auf, auch für den Proxy.
+        self._create_connection = verbinden
+
+
+class _HTTPSVerbindung(_MitFrist, http.client.HTTPSConnection):
+    pass
+
+
+class _HTTPVerbindung(_MitFrist, http.client.HTTPConnection):
+    """Nur für Tests gegen einen lokalen Server; Rainbow spricht die Bridge nur per HTTPS an."""
+
+
+class _HTTPSMitFrist(urllib.request.HTTPSHandler):
+    def __init__(self, frist: _Frist):
+        super().__init__(context=_KONTEXT)
+        self._frist = frist
+
+    def https_open(self, req):
+        klasse = functools.partial(_HTTPSVerbindung, frist=self._frist)
+        return self.do_open(klasse, req, context=_KONTEXT)
+
+
+class _HTTPMitFrist(urllib.request.HTTPHandler):
+    def __init__(self, frist: _Frist):
+        super().__init__()
+        self._frist = frist
+
+    def http_open(self, req):
+        return self.do_open(functools.partial(_HTTPVerbindung, frist=self._frist), req)
 
 
 def urllib_transport(
     methode: str, url: str, kopf: dict[str, str], body: bytes | None, timeout: float
 ) -> tuple[int, object]:
+    """Ein Aufruf; ``timeout`` ist seine Gesamtfrist (Verbindung, Proxy, TLS, Senden,
+    Antwort samt Body). Nach Ablauf zählt kein Ergebnis mehr: ``Zeitueberschreitung``."""
+    frist = _Frist(timeout)
+    opener = urllib.request.build_opener(
+        urllib.request.ProxyHandler(_PROXIES),
+        _HTTPMitFrist(frist),
+        _HTTPSMitFrist(frist),
+        _KeineWeiterleitung,
+    )
     anfrage = urllib.request.Request(url, data=body, headers=kopf, method=methode)
     try:
-        with _OPENER.open(anfrage, timeout=timeout) as antwort:
-            return antwort.status, _json(antwort.read(MAX_ANTWORT_BYTES))
-    except urllib.error.HTTPError as e:
-        with e:
-            return e.code, _json(e.read(MAX_ANTWORT_BYTES))
-    except TimeoutError as e:
-        raise Zeitueberschreitung("Rainbow antwortet nicht rechtzeitig") from e
-    except urllib.error.URLError as e:
-        if isinstance(e.reason, TimeoutError):
-            raise Zeitueberschreitung("Rainbow antwortet nicht rechtzeitig") from e
-        raise RainbowFehler("Rainbow nicht erreichbar") from e
+        try:
+            with opener.open(anfrage, timeout=timeout) as antwort:
+                ergebnis = antwort.status, _json(antwort.read(MAX_ANTWORT_BYTES))
+        except urllib.error.HTTPError as e:
+            with e:
+                ergebnis = e.code, _json(e.read(MAX_ANTWORT_BYTES))
     except (OSError, http.client.HTTPException) as e:
+        zeit = frist.vorbei() or isinstance(e, TimeoutError)
+        if zeit or isinstance(getattr(e, "reason", None), TimeoutError):
+            raise Zeitueberschreitung("Rainbow antwortet nicht rechtzeitig") from e
+        if isinstance(e, urllib.error.URLError):
+            raise RainbowFehler("Rainbow nicht erreichbar") from e
         raise RainbowFehler("Verbindung zu Rainbow gestört") from e
+    finally:
+        frist.aufraeumen()
+    if frist.vorbei():
+        raise Zeitueberschreitung("Rainbow antwortet nicht rechtzeitig")
+    return ergebnis
 
 
 def _json(roh: bytes) -> object:

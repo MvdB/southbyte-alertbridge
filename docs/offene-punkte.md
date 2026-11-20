@@ -7,13 +7,10 @@ statt sie ungefragt zu bauen.
 
 1. **Fehlende Mitgliedschaft.** Zu prüfen ist, wie Rainbow antwortet, wenn der technische
    Nutzer nicht Mitglied der Bubble ist, und wie bei einer geschlossenen Bubble ohne
-   Mitgliedschaft.
-   - Für den Test stand noch kein zweiter Nutzer zur Verfügung.
-   - Die Bridge meldet solche Fehler derzeit als `502`; das Log enthält `rainbow_status`
-     und `rainbow_code`.
-2. **Test mit dem echten technischen Nutzer.** Bisher wurde unter dem Entwicklerkonto
-   getestet. Mit dem eigenen Nutzer der Bridge noch einmal beobachten, ob `join` in der
-   Bubble etwas Sichtbares auslöst, z. B. eine Meldung, einen Ton oder einen
+   Mitgliedschaft. Die Bridge meldet solche Fehler derzeit als `502`; das Log enthält
+   `rainbow_status` und `rainbow_code`.
+2. **Sichtbarkeit von `join`.** Mit einem eigenen technischen Nutzer der Bridge beobachten, ob
+   `join` in der Bubble etwas Sichtbares auslöst, z. B. eine Meldung, einen Ton oder einen
    Präsenzwechsel.
 3. **Proxy und TLS-Inspektion.** Den Betrieb hinter einem Unternehmens-Proxy mit
    `HTTPS_PROXY`, `NO_PROXY` und eigenem CA-Bundle (`SSL_CERT_FILE`) in der Zielumgebung
@@ -35,9 +32,14 @@ statt sie ungefragt zu bauen.
 8. **Zugangsdaten aus Dateien** (z. B. `RAINBOW_PASSWORD_FILE`) statt aus der Umgebung.
    Unter Docker landen Werte aus `--env-file` in der Container-Konfiguration und sind für
    jeden mit Zugriff auf den Docker-Socket per `docker inspect` lesbar; in Kubernetes ist
-   der Gewinn gegenüber `envFrom` aus einem Secret klein. Noch zu besprechen.
+   der Gewinn gegenüber `secretKeyRef` aus einem Secret klein. Noch zu besprechen.
+9. **Vorgeschalteter, gepflegter Server oder Proxy** (z. B. Envoy als Sidecar) statt des
+   eigenen Eingangs auf Basis von `http.server`. Für den vorgesehenen Einsatz – nur
+   clusterintern, hinter der NetworkPolicy, wenig Verkehr – genügen die Schutzmaßnahmen
+   der Bridge (`docs/betrieb.md`, Abschnitt 10). Muss die Bridge breiter erreichbar sein,
+   gehört ein solcher Proxy davor.
 
 ## Bewusst nicht enthalten
 
-9. **Auswertung der SBOM**, etwa in Dependency-Track. Die Bridge liefert die SBOM-Dateien
-   an jedem Release; die Auswertung liegt beim Betreiber.
+10. **Auswertung der SBOM**, etwa in Dependency-Track. Die Bridge liefert die SBOM-Dateien
+    an jedem Release; die Auswertung liegt beim Betreiber.

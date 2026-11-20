@@ -1,5 +1,10 @@
 # SPDX-License-Identifier: MIT
-# Eingehend nur Port 8080 von Absendern; ausgehend nur DNS und HTTPS.
+# Eingehend nur Port 8080 (HTTPS) von Absendern; ausgehend im Basis-Manifest nur DNS.
+# Den Weg nach Rainbow gibt erst das Overlay frei, im Unternehmen über den Proxy
+# (deploy/k8s/beispiel-overlay). Ohne Overlay erreicht die Bridge Rainbow nicht und antwortet
+# mit 502 – sie öffnet nichts von selbst.
+# Eine NetworkPolicy kennt keine DNS-Namen, nur Pods, Namespaces und IP-Bereiche (ipBlock);
+# Rainbow lässt sich darüber nur per IP freigeben, der Proxy ist das stabile Ziel.
 # Absender: Pod UND sein Namespace tragen das Label southbyte-alertbridge/absender: "true".
 # Verbindungen vom eigenen Knoten des Pods (z. B. Probes des Kubelets) erlaubt Kubernetes
 # laut Doku immer, unabhängig von dieser Policy.
@@ -28,7 +33,8 @@ spec:
         - port: 8080
           protocol: TCP
   egress:
-    # DNS im Cluster (CoreDNS mit dem üblichen Label k8s-app: kube-dns).
+    # DNS im Cluster (CoreDNS mit dem üblichen Label k8s-app: kube-dns), u. a. für den
+    # Namen des Proxys.
     - to:
         - namespaceSelector:
             matchLabels:
@@ -41,14 +47,3 @@ spec:
           protocol: UDP
         - port: 53
           protocol: TCP
-    # Rainbow per HTTPS, ohne Proxy.
-    - ports:
-        - port: 443
-          protocol: TCP
-    # Mit Proxy statt des Blocks darüber nur den Proxy freigeben:
-    # - to:
-    #     - ipBlock:
-    #         cidr: <Proxy-IP>/32
-    #   ports:
-    #     - port: <Proxy-Port>
-    #       protocol: TCP

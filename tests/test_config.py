@@ -67,6 +67,8 @@ def test_env_example_ergibt_nur_fehlende_geheimnisse():
         "RAINBOW_LOGIN fehlt",
         "RAINBOW_PASSWORD fehlt",
         "BRIDGE_ROUTES fehlt",
+        "BRIDGE_TLS_CERT fehlt (ohne TLS nur mit BRIDGE_OHNE_TLS=lokal oder mesh)",
+        "BRIDGE_TLS_KEY fehlt (ohne TLS nur mit BRIDGE_OHNE_TLS=lokal oder mesh)",
     ]
 
 
@@ -169,3 +171,59 @@ def test_repr_enthaelt_keine_geheimnisse():
     text = repr(laden())
     for geheim in (PASSWORT, APP_SECRET, TOKEN_A, BUBBLE_A, "bot@beispiel.invalid"):
         assert geheim not in text
+
+
+# --- TLS für den Eingang
+
+
+def ohne_tls_variablen(**werte: str) -> dict[str, str]:
+    env = {k: v for k, v in ENV.items() if k != "BRIDGE_OHNE_TLS"}
+    return {**env, **werte}
+
+
+def test_ohne_zertifikat_startet_die_bridge_nicht():
+    with pytest.raises(KonfigFehler) as info:
+        config.laden(ohne_tls_variablen())
+    assert str(info.value).split("; ") == [
+        "BRIDGE_TLS_CERT fehlt (ohne TLS nur mit BRIDGE_OHNE_TLS=lokal oder mesh)",
+        "BRIDGE_TLS_KEY fehlt (ohne TLS nur mit BRIDGE_OHNE_TLS=lokal oder mesh)",
+    ]
+
+
+def test_mit_zertifikat_und_schluessel():
+    k = config.laden(
+        ohne_tls_variablen(BRIDGE_TLS_CERT="/tls/tls.crt", BRIDGE_TLS_KEY="/tls/tls.key")
+    )
+    assert (k.tls_zertifikat, k.tls_schluessel, k.ohne_tls) == (
+        "/tls/tls.crt",
+        "/tls/tls.key",
+        "",
+    )
+    assert k.adresse == ""
+
+
+def test_nur_zertifikat_ohne_schluessel():
+    with pytest.raises(KonfigFehler) as info:
+        config.laden(ohne_tls_variablen(BRIDGE_TLS_CERT="/tls/tls.crt"))
+    assert (
+        str(info.value) == "BRIDGE_TLS_KEY fehlt (ohne TLS nur mit BRIDGE_OHNE_TLS=lokal oder mesh)"
+    )
+
+
+def test_ohne_tls_nur_ausdruecklich():
+    for wert in ("ja", "nein", "true", "1", "Lokal", "MESH", "alle"):
+        assert "BRIDGE_OHNE_TLS ist lokal, mesh oder nicht gesetzt" in fehler(BRIDGE_OHNE_TLS=wert)
+
+
+def test_ohne_tls_lokal_lauscht_nur_auf_loopback():
+    k = laden(BRIDGE_OHNE_TLS="lokal")
+    assert (k.ohne_tls, k.adresse) == ("lokal", "127.0.0.1")
+
+
+def test_ohne_tls_mesh_lauscht_auf_allen_schnittstellen():
+    k = laden(BRIDGE_OHNE_TLS="mesh")
+    assert (k.ohne_tls, k.adresse) == ("mesh", "")
+
+
+def test_ohne_tls_und_zertifikat_widersprechen_sich():
+    assert "widerspricht" in fehler(BRIDGE_TLS_CERT="/tls/tls.crt", BRIDGE_TLS_KEY="/tls/tls.key")

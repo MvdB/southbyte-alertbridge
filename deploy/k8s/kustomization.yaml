@@ -1,14 +1,12 @@
 # SPDX-License-Identifier: MIT
-# Kustomize-Basis, bewusst ohne Namespace: Namespace, Image-Tag bzw. Digest und das Secret
-# setzt der Betrieb (siehe docs/betrieb.md). Labels stehen direkt in den Manifesten, weil
-# Kustomize-Label-Transformer auch die Absender-Selektoren der NetworkPolicy verändern würden.
+# Kustomize-Basis, bewusst ohne Namespace, ohne Image-Tag und ohne Weg nach außen: Namespace,
+# den geprüften Image-Digest des Releases, die Egress-Freigabe für den Proxy und die Secrets
+# setzt der Betrieb im Overlay (Vorlage: beispiel-overlay/, Ablauf: docs/betrieb.md).
+# Labels stehen direkt in den Manifesten, weil Kustomize-Label-Transformer auch die
+# Absender-Selektoren der NetworkPolicy verändern würden.
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - deployment.yaml
   - service.yaml
   - networkpolicy.yaml
-images:
-  - name: southbyte-alertbridge
-    newName: ghcr.io/mvdb/southbyte-alertbridge
-    newTag: 0.4.1

@@ -17,10 +17,16 @@ permissions:
 env:
   UV_VERSION: "0.13.6"
   IMAGE: ghcr.io/mvdb/southbyte-alertbridge
+  # Privates Zwischenpaket: Hier landet das Image beim Tag zuerst und wird geprüft; erst danach
+  # kopiert der Job „markieren“ es unverändert (gleicher Digest) nach IMAGE. Das Paket muss in
+  # GHCR privat bleiben (Einstellung des Pakets, docs/betrieb.md Abschnitt 11).
+  IMAGE_PRUEFUNG: ghcr.io/mvdb/southbyte-alertbridge-pruefung
   # QEMU für arm64, per Digest gepinnt statt des Standards tonistiigi/binfmt:latest.
   BINFMT: docker.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0
-  # Lauf scheitert ab dieser Schwere, sofern ein Fix verfügbar ist (Repo-Variable GRYPE_SCHWELLE).
-  GRYPE_SCHWELLE: ${{ vars.GRYPE_SCHWELLE || 'critical' }}
+  # Release-Schwelle: Funde ab dieser Schwere lassen den Lauf scheitern, mit oder ohne Fix,
+  # außer sie stehen als begründete Ausnahme mit Prüfdatum in .grype.yaml. Bewusst fest im
+  # Workflow statt als Repo-Variable: Eine Änderung braucht einen PR.
+  GRYPE_SCHWELLE: high
 
 jobs:
   pruefen:
@@ -32,6 +38,30 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # Ganze Historie, damit die Adressprüfung alle Commits des PR sieht.
+          fetch-depth: 0
+      - name: Commit-Adressen (nur GitHub-noreply)
+        if: github.event_name == 'pull_request'
+        env:
+          BASIS: ${{ github.event.pull_request.base.sha }}
+          KOPF: ${{ github.event.pull_request.head.sha }}
+        run: bash .github/skripte/autoren-pruefen.sh "$BASIS" "$KOPF"
+      - name: Tag-Adressen (Tagger und getaggter Commit, nur GitHub-noreply)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: bash .github/skripte/autoren-pruefen.sh --tag "$TAG"
+      - name: Geheimnisse (PR - Dateien und Commits des PR; Tag - Dateien und ganze Historie)
+        env:
+          BASIS: ${{ github.event.pull_request.base.sha }}
+          KOPF: ${{ github.event.pull_request.head.sha }}
+        run: |
+          if [ -n "$BASIS" ]; then
+            bash .github/skripte/geheimnisse-pruefen.sh "$BASIS" "$KOPF"
+          else
+            bash .github/skripte/geheimnisse-pruefen.sh
+          fi
       - uses: astral-sh/setup-uv@07a047e608db84b3d8c06cd9a7c7dcc9c355c18e # v10.3.2
         with:
           version: ${{ env.UV_VERSION }}
@@ -90,8 +120,14 @@ jobs:
             PYTHON_VERSION=${{ steps.args.outputs.python }}
             VERSION=${{ steps.args.outputs.version }}
             GIT_COMMIT=${{ steps.args.outputs.commit }}
-      - name: Kette bis /healthz, Nutzer, Port, SIGTERM
-        run: bash .github/skripte/image-pruefen.sh "$LOKAL" "v${{ steps.args.outputs.version }}+${{ steps.args.outputs.commit }}"
+            REVISION=${{ steps.args.outputs.revision }}
+      # Werte aus dem Repository (Version, Commit) nur über env, nie als Ausdruck im Skript:
+      # Ein PR könnte sonst über __version__ Shell-Befehle einschleusen.
+      - name: Kette bis /healthz, Nutzer, Label revision, Port, SIGTERM
+        env:
+          ERWARTET: v${{ steps.args.outputs.version }}+${{ steps.args.outputs.commit }}
+          REVISION: ${{ steps.args.outputs.revision }}
+        run: bash .github/skripte/image-pruefen.sh "$LOKAL" "$ERWARTET" "$REVISION"
       - name: SBOM (CycloneDX)
         uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
         with:
@@ -108,22 +144,27 @@ jobs:
           output-file: sbom.spdx.json
           upload-artifact: false
           upload-release-assets: false
-      - name: Grype-Bericht (alle Funde)
+      - name: Grype-Bericht (Tabelle ohne die Ausnahmen; die stehen im JSON der Schwelle)
         uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
         with:
           sbom: sbom.cdx.json
+          config: .grype.yaml
           fail-build: false
           output-format: table
           output-file: grype.txt
-      - name: Grype-Schwelle (nur Funde mit Fix)
+      - name: Grype-Schwelle (ab high, mit oder ohne Fix; Ausnahmen nur aus .grype.yaml)
         uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
         with:
           sbom: sbom.cdx.json
+          config: .grype.yaml
           fail-build: true
-          only-fixed: true
           severity-cutoff: ${{ env.GRYPE_SCHWELLE }}
           output-format: json
           output-file: grype-schwelle.json
+      - name: Scan sagt etwas aus (SBOM vollständig und von dieser Plattform, Debian erkannt, nichts ab high offen)
+        env:
+          ARCH: ${{ matrix.plattform }}
+        run: python3 .github/skripte/scan-pruefen.py sbom.cdx.json grype-schwelle.json --arch "$ARCH" --spdx sbom.spdx.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
@@ -147,6 +188,8 @@ jobs:
       digest: ${{ steps.push.outputs.digest }}
       version: ${{ steps.args.outputs.version }}
       commit: ${{ steps.args.outputs.commit }}
+      revision: ${{ steps.args.outputs.revision }}
+      image_tag: ${{ steps.args.outputs.image_tag }}
       vorab: ${{ steps.args.outputs.vorab }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -165,26 +208,28 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Image bauen und pushen (mit SBOM- und Provenienz-Attestierung)
+      # Ins private Zwischenpaket und nur per Digest, ohne Tag: Ins öffentliche Paket kommt das
+      # Image erst über den Job „markieren“, nachdem es je Plattform geprüft ist.
+      - name: Image bauen und per Digest ins Zwischenpaket pushen (mit SBOM- und Provenienz-Attestierung)
         id: push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           platforms: linux/amd64,linux/arm64
-          push: true
+          outputs: type=image,name=${{ env.IMAGE_PRUEFUNG }},push-by-digest=true,name-canonical=true,push=true
           sbom: true
           provenance: mode=max
-          tags: ${{ env.IMAGE }}:${{ steps.args.outputs.image_tag }}
           build-args: |
             PYTHON_VERSION=${{ steps.args.outputs.python }}
             VERSION=${{ steps.args.outputs.version }}
             GIT_COMMIT=${{ steps.args.outputs.commit }}
+            REVISION=${{ steps.args.outputs.revision }}
       - name: Attestierungen am Image nachweisen
         env:
           DIGEST: ${{ steps.push.outputs.digest }}
         run: |
           for art in SBOM Provenance; do
-            umfang=$(docker buildx imagetools inspect "$IMAGE@$DIGEST" --format "{{json .$art}}" | wc -c)
+            umfang=$(docker buildx imagetools inspect "$IMAGE_PRUEFUNG@$DIGEST" --format "{{json .$art}}" | wc -c)
             echo "$art-Attestierung: $umfang Bytes"
             [ "$umfang" -gt 100 ] || { echo "::error::Keine $art-Attestierung am Image"; exit 1; }
           done
@@ -223,20 +268,24 @@ jobs:
         env:
           ARCH: ${{ matrix.plattform }}
         run: |
-          digest=$(docker buildx imagetools inspect "$IMAGE@$DIGEST" --format '{{json .Manifest}}' \
+          digest=$(docker buildx imagetools inspect "$IMAGE_PRUEFUNG@$DIGEST" --format '{{json .Manifest}}' \
             | jq -r --arg a "$ARCH" '.manifests[] | select(.platform.os == "linux" and .platform.architecture == $a) | .digest')
-          [ -n "$digest" ] || { echo "::error::Keine Plattform linux/$ARCH im Index"; exit 1; }
+          [[ $digest =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::Keine Plattform linux/$ARCH im Index"; exit 1; }
           echo "linux/$ARCH: $digest"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
-      - name: Gepushtes Image prüfen (Kette bis /healthz, Nutzer, Port, SIGTERM)
+      - name: Gepushtes Image prüfen (Kette bis /healthz, Nutzer, Label revision, Port, SIGTERM)
         id: pruefung
+        env:
+          PLATTFORM_DIGEST: ${{ steps.plattform.outputs.digest }}
+          ERWARTET: v${{ needs.veroeffentlichen.outputs.version }}+${{ needs.veroeffentlichen.outputs.commit }}
+          REVISION: ${{ needs.veroeffentlichen.outputs.revision }}
         run: |
-          docker pull "$IMAGE@${{ steps.plattform.outputs.digest }}"
-          bash .github/skripte/image-pruefen.sh "$IMAGE@${{ steps.plattform.outputs.digest }}" "v${{ needs.veroeffentlichen.outputs.version }}+${{ needs.veroeffentlichen.outputs.commit }}"
+          docker pull "$IMAGE_PRUEFUNG@$PLATTFORM_DIGEST"
+          bash .github/skripte/image-pruefen.sh "$IMAGE_PRUEFUNG@$PLATTFORM_DIGEST" "$ERWARTET" "$REVISION"
       - name: SBOM vom Digest (CycloneDX)
         uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
         with:
-          image: ${{ env.IMAGE }}@${{ steps.plattform.outputs.digest }}
+          image: ${{ env.IMAGE_PRUEFUNG }}@${{ steps.plattform.outputs.digest }}
           registry-username: ${{ github.actor }}
           registry-password: ${{ secrets.GITHUB_TOKEN }}
           format: cyclonedx-json
@@ -246,29 +295,34 @@ jobs:
       - name: SBOM vom Digest (SPDX)
         uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
         with:
-          image: ${{ env.IMAGE }}@${{ steps.plattform.outputs.digest }}
+          image: ${{ env.IMAGE_PRUEFUNG }}@${{ steps.plattform.outputs.digest }}
           registry-username: ${{ github.actor }}
           registry-password: ${{ secrets.GITHUB_TOKEN }}
           format: spdx-json
           output-file: ${{ env.SBOM_NAME }}.spdx.json
           upload-artifact: false
           upload-release-assets: false
-      - name: Grype-Bericht (alle Funde)
+      - name: Grype-Bericht (Tabelle ohne die Ausnahmen; die stehen im JSON der Schwelle)
         uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
         with:
           sbom: ${{ env.SBOM_NAME }}.cdx.json
+          config: .grype.yaml
           fail-build: false
           output-format: table
           output-file: grype-${{ matrix.plattform }}.txt
-      - name: Grype-Schwelle (nur Funde mit Fix)
+      - name: Grype-Schwelle (ab high, mit oder ohne Fix; Ausnahmen nur aus .grype.yaml)
         uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
         with:
           sbom: ${{ env.SBOM_NAME }}.cdx.json
+          config: .grype.yaml
           fail-build: true
-          only-fixed: true
           severity-cutoff: ${{ env.GRYPE_SCHWELLE }}
           output-format: json
           output-file: grype-schwelle-${{ matrix.plattform }}.json
+      - name: Scan sagt etwas aus (SBOM vollständig und von dieser Plattform, Debian erkannt, nichts ab high offen)
+        env:
+          ARCH: ${{ matrix.plattform }}
+        run: python3 .github/skripte/scan-pruefen.py "$SBOM_NAME.cdx.json" "grype-schwelle-$ARCH.json" --arch "$ARCH" --spdx "$SBOM_NAME.spdx.json"
       - name: Nachweis festhalten
         env:
           ARCH: ${{ matrix.plattform }}
@@ -292,8 +346,32 @@ jobs:
             nachweis-${{ matrix.plattform }}.md
           if-no-files-found: ignore
 
+  # Erst nach dem Nachweis auf beiden Plattformen: das geprüfte Image unverändert ins öffentliche
+  # Paket kopieren, mit Versions-Tag, und prüfen, dass der Tag genau auf den Digest zeigt.
+  markieren:
+    needs: [veroeffentlichen, nachweis]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/login-action@81c6f93d4bc991e510b342a00b419b3bb4efc5c6 # v4.7.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Geprüftes Image ins öffentliche Paket kopieren und taggen
+        env:
+          DIGEST: ${{ needs.veroeffentlichen.outputs.digest }}
+          IMAGE_TAG: ${{ needs.veroeffentlichen.outputs.image_tag }}
+        run: bash .github/skripte/image-markieren.sh "$IMAGE_PRUEFUNG@$DIGEST" "$IMAGE:$IMAGE_TAG"
+
   release:
-    needs: [pruefen, veroeffentlichen, nachweis]
+    needs: [pruefen, veroeffentlichen, nachweis, markieren]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

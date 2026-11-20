@@ -18,6 +18,23 @@ dist/
 *.log
 *.bak
 
+# Schlüssel, Zertifikate und Keystores. werkzeuge/tls_zertifikate.sh schreibt nie ins Repo
+# (außer in ignorierte Verzeichnisse); das hier fängt Kopien ab. Ersetzt keinen Secret-Scan
+# (.github/skripte/geheimnisse-pruefen.sh).
+tls/
+*.key
+*.pem
+*.p8
+*.p12
+*.pfx
+*.jks
+*.keystore
+*.csr
+*.srl
+id_rsa*
+id_ecdsa*
+id_ed25519*
+
 # IDE und Betriebssystem
 .idea/
 .vscode/

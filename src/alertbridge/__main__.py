@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
-"""Start: Konfiguration prüfen, HTTP-Server starten, bei SIGTERM/SIGINT geordnet enden.
+"""Start: Konfiguration prüfen, TLS laden, HTTP-Server starten, bei SIGTERM/SIGINT geordnet
+enden.
 
 Beim Start ruft die Bridge Rainbow nicht auf; der erste Login folgt mit der ersten Sendung.
 """
@@ -7,6 +8,7 @@ Beim Start ruft die Bridge Rainbow nicht auf; der erste Login folgt mit der erst
 import json
 import logging
 import signal
+import ssl
 import sys
 import threading
 from datetime import UTC, datetime
@@ -14,6 +16,7 @@ from datetime import UTC, datetime
 from alertbridge import config
 from alertbridge.rainbow import Rainbow, proxy_quelle
 from alertbridge.server import BridgeServer
+from alertbridge.tls import Tls, ZertifikatAbgelaufen, gueltig_tage
 
 NACHLAUF_S = 10
 
@@ -50,8 +53,19 @@ def main() -> int:
         log.error("Konfiguration ungültig", extra={"felder": {"fehler": str(e).split("; ")}})
         return 2
     log.setLevel(konfig.log_stufe)
+    tls = None
+    if not konfig.ohne_tls:
+        try:
+            tls = Tls(konfig.tls_zertifikat, konfig.tls_schluessel)
+        except ZertifikatAbgelaufen:
+            log.error("TLS-Zertifikat abgelaufen", extra={"felder": {"art": "abgelaufen"}})
+            return 2
+        except (OSError, ssl.SSLError) as e:
+            # Nur die Art: Meldungen von OpenSSL können Pfade oder Dateiinhalte nennen.
+            log.error("TLS-Zertifikat nicht ladbar", extra={"felder": {"art": type(e).__name__}})
+            return 2
     try:
-        server = BridgeServer(("", konfig.port), konfig, Rainbow(konfig))
+        server = BridgeServer((konfig.adresse, konfig.port), konfig, Rainbow(konfig), tls)
     except OSError as e:
         log.error(
             "Port nicht verfügbar", extra={"felder": {"port": konfig.port, "art": type(e).__name__}}
@@ -77,9 +91,17 @@ def main() -> int:
                 "rainbow_host": konfig.rainbow_host,
                 "max_zeichen": konfig.max_zeichen,
                 "proxy": proxy_quelle(),
+                "tls": "aus" if tls is None else "an",
+                **({} if tls is None else {"tls_gueltig_tage": gueltig_tage(tls.ablauf)}),
             }
         },
     )
+    if tls is None:
+        felder = {
+            "grund": f"BRIDGE_OHNE_TLS={konfig.ohne_tls}",
+            "adresse": konfig.adresse or "alle Schnittstellen",
+        }
+        log.warning("Eingang ohne TLS", extra={"felder": felder})
     # Mit Zeitlimit warten, damit Signale auch unter Windows zeitnah ankommen.
     while not ende.wait(0.5):
         pass
