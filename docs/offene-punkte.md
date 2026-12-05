@@ -23,17 +23,21 @@ statt sie ungefragt zu bauen.
    - Ob ein Neuaufbau im Betrieb genügt, zeigt das Log (`Verbindung gestört …`).
 6. **Dringlichkeit `emergency` (Notfall).** Prüfen, ob die Nachricht im Client als Notfall
    erscheint und welche Voraussetzungen Rainbow dafür stellt.
+7. **Markdown im Rainbow-Client.** Prüfen, ob der Client rohes HTML (`<a href=…>`) oder
+   Bilder (`![x](https://…)`, Abruf externer Adressen beim Anzeigen) darstellt. Die Bridge
+   entschärft nur Linkziele mit anderem Schema als `http`, `https`, `mailto` (`docs/betrieb.md`,
+   Abschnitt 10); HTML und Bilder lässt sie unverändert.
 
 ## Vorschläge, nicht gebaut
 
-7. **Image-Signatur** mit cosign. Die schlüssellose Signatur trägt jede Signatur in das
+8. **Image-Signatur** mit cosign. Die schlüssellose Signatur trägt jede Signatur in das
    öffentliche Transparenzlog von Sigstore ein, samt Repo-Name und Commit; deshalb erst
    sinnvoll, wenn das Repo öffentlich ist.
-8. **Zugangsdaten aus Dateien** (z. B. `RAINBOW_PASSWORD_FILE`) statt aus der Umgebung.
+9. **Zugangsdaten aus Dateien** (z. B. `RAINBOW_PASSWORD_FILE`) statt aus der Umgebung.
    Unter Docker landen Werte aus `--env-file` in der Container-Konfiguration und sind für
    jeden mit Zugriff auf den Docker-Socket per `docker inspect` lesbar; in Kubernetes ist
    der Gewinn gegenüber `secretKeyRef` aus einem Secret klein. Noch zu besprechen.
-9. **Vorgeschalteter, gepflegter Server oder Proxy** (z. B. Envoy als Sidecar) statt des
+10. **Vorgeschalteter, gepflegter Server oder Proxy** (z. B. Envoy als Sidecar) statt des
    eigenen Eingangs auf Basis von `http.server`. Für den vorgesehenen Einsatz – nur
    clusterintern, hinter der NetworkPolicy, wenig Verkehr – genügen die Schutzmaßnahmen
    der Bridge (`docs/betrieb.md`, Abschnitt 10). Muss die Bridge breiter erreichbar sein,
@@ -41,5 +45,5 @@ statt sie ungefragt zu bauen.
 
 ## Bewusst nicht enthalten
 
-10. **Auswertung der SBOM**, etwa in Dependency-Track. Die Bridge liefert die SBOM-Dateien
+11. **Auswertung der SBOM**, etwa in Dependency-Track. Die Bridge liefert die SBOM-Dateien
     an jedem Release; die Auswertung liegt beim Betreiber.

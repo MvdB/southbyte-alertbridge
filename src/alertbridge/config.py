@@ -34,6 +34,10 @@ _TOKEN = re.compile(r"[A-Za-z0-9_-]+")
 _BUBBLE = re.compile(r"[A-Za-z0-9_-]+")
 _SPRACHE = re.compile(r"[a-z]{2}")
 _COMMIT = re.compile(r"[0-9a-f]{7,40}")
+# Nur ASCII-Ziffern und höchstens 9 Stellen: str.isdigit() ließe auch „²“ durch, an dem int()
+# mit ValueError scheitert (samt Wert in der Meldung), und int() lehnt sehr lange Ziffernfolgen
+# ab. Alle Grenzen hier sind kleiner als 10**9.
+_ZAHL = re.compile(r"[0-9]{1,9}")
 
 
 class KonfigFehler(Exception):
@@ -104,7 +108,7 @@ def laden(env: Mapping[str, str] = os.environ) -> Konfig:
         roh = lesen(name, pflicht=False)
         if not roh:
             return standard
-        if not roh.isdigit() or not grenzen[0] <= int(roh) <= grenzen[1]:
+        if not _ZAHL.fullmatch(roh) or not grenzen[0] <= int(roh) <= grenzen[1]:
             fehler.append(f"{name} muss eine Zahl von {grenzen[0]} bis {grenzen[1]} sein")
             return standard
         return int(roh)

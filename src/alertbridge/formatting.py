@@ -3,7 +3,8 @@
 
 Umgesetzt wird nur, was der Auftrag nennt: ``*fett*`` → ``**fett**`` (außerhalb von
 Code), ``<url|text>`` → ``[text](url)``, ``<url>`` bleibt, ``&lt;``/``&gt;``/``&amp;``
-werden dekodiert. Alles andere bleibt unverändert.
+werden dekodiert. Alles andere bleibt unverändert, mit einer Ausnahme: Linkziele außer
+``http://``, ``https://``, ``mailto:`` und ``#`` werden entschärft (``_links_entschaerfen``).
 """
 
 import re
@@ -41,6 +42,26 @@ SLACK_FELDER = frozenset(
         "unfurl_media",
         "username",
     }
+)
+# Linkziele, die der Markdown-Text enthalten darf: Webadressen, E-Mail und Sprungziele in der
+# Seite. Alle anderen (javascript:, data:, file:, relative Pfade, per Entität oder Leerraum
+# verschleierte Schemata) bekommen ein „#“ vorangestellt und werden so zum Sprung innerhalb der
+# Seite. Erkannt wird nach CommonMark: Inline-Links und Bilder („](ziel)“), Autolinks
+# („<schema:…>“) und Link-Definitionen („[name]: ziel“ als ganze Zeile). Wie der Rainbow-Client
+# Markdown darstellt und ob er Linkziele selbst prüft, ist nicht dokumentiert; dies ist eine
+# zusätzliche Schranke.
+_ERLAUBTES_ZIEL = r"(?:https?://|mailto:|#)"
+_INLINE_ZIEL = re.compile(rf"\]\((?![ \t]*(?:\n[ \t]*)?<?{_ERLAUBTES_ZIEL})", re.I)
+_AUTOLINK_ZIEL = re.compile(rf"<(?=[A-Za-z][A-Za-z0-9+.-]{{1,31}}:)(?!{_ERLAUBTES_ZIEL})", re.I)
+_DEFINITION_ZIEL = re.compile(
+    # Zeilenanfang, auch in Zitat oder Liste, Name in Klammern, Doppelpunkt, Ziel ggf. in der
+    # nächsten Zeile
+    r"^((?:[ \t]*(?:>|[-+*]|[0-9]{1,9}[.)]))*[ \t]*\[[^\]\n]+\]:[ \t]*(?:\n[ \t]*)?)"
+    rf"(?!<?{_ERLAUBTES_ZIEL})"
+    # Nur, wenn die Zeile wirklich eine Definition sein kann: ein Ziel, optional ein Titel in
+    # Anführungszeichen oder Klammern, sonst nichts. „[WARN]: Platte voll“ bleibt so, wie es ist.
+    r"(?=(?:<[^<>\n]*>|[^\s<]\S*)(?:[ \t]+(?:\"[^\"\n]*\"|'[^'\n]*'|\([^()\n]*\)))?[ \t]*$)",
+    re.M | re.I,
 )
 # Einzelne UTF-16-Surrogate (aus JSON-Escapes wie \ud800) lassen sich nicht als UTF-8
 # senden. Sie werden durch das Ersatzzeichen ersetzt, damit der Alert trotzdem ankommt.
@@ -96,7 +117,17 @@ def slack_zu_markdown(text: str) -> str:
         teile.append(_entitaeten(code.group()))
         pos = code.end()
     teile.append(_ausserhalb_code(text[pos:]))
-    return "".join(teile)
+    return _links_entschaerfen("".join(teile))
+
+
+def _links_entschaerfen(markdown: str) -> str:
+    """Stellt Linkzielen außer ``http://``, ``https://``, ``mailto:`` und ``#`` ein ``#``
+    voran. Läuft über den ganzen Text, auch über Code: Was die Bridge für Code hält, muss der
+    Renderer nicht genauso sehen (z. B. ```` ``` ```` mitten in der Zeile). Ändert erlaubte
+    Ziele nicht und ist idempotent, weil ``#`` selbst erlaubt ist."""
+    markdown = _INLINE_ZIEL.sub("](#", markdown)
+    markdown = _AUTOLINK_ZIEL.sub("<#", markdown)
+    return _DEFINITION_ZIEL.sub(r"\1#", markdown)
 
 
 def _ausserhalb_code(text: str) -> str:

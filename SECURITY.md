@@ -15,7 +15,8 @@ bitte auf die neueste Version aktualisieren.
 
 Bitte **nicht** über öffentliche Issues, Pull Requests oder Diskussionen, sondern vertraulich
 über **GitHub Private Vulnerability Reporting**: im Reiter „Security“ des Repositorys auf
-„Report a vulnerability“.
+„Report a vulnerability“. Geht das nicht, ersatzweise per E-Mail an
+**security@southbyte.de** mit „southbyte-alertbridge“ im Betreff.
 
 Hilfreich in der Meldung:
 - betroffene Version bzw. Image-Digest und Plattform (`linux/amd64`, `linux/arm64`);
