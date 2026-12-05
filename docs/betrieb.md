@@ -645,7 +645,10 @@ Alle Actions sind per Commit-SHA gepinnt, das QEMU-Image per Digest. Das Image g
      prüft, dass der Tag genau auf den geprüften Digest zeigt. Scheitert eine Prüfung, landet
      nichts im öffentlichen Paket. Das Zwischenpaket muss in GHCR privat bleiben (beim ersten
      Lauf prüfen: Paket-Einstellungen, „Change visibility“ nicht auf öffentlich).
-  4. GitHub-Release mit Beleg, Digest, Commit, Pull-Befehl und der Kustomize-Basis
+  4. Der Job `signieren` signiert das Image im öffentlichen Paket keyless mit cosign
+     (Sigstore), per Digest des Multi-Arch-Index, und prüft die Signatur sofort gegen diesen
+     Workflow und Tag (siehe unten). Nur dieser Job darf ein OIDC-Token anfordern.
+  5. GitHub-Release mit Beleg, Digest, Commit, Pull-Befehl und der Kustomize-Basis
      (`ref=<Commit>`, Digest). Vorher prüft das Release-Skript je Plattform, dass SBOM und
      Scan-Bericht da sind und nichts ab `high` offen ist, und dass der Tag noch auf den
      gebauten Commit zeigt; sonst entsteht kein Release. Assets: `sbom.cdx.json` und
@@ -748,3 +751,19 @@ Die Attestierungen am Image ansehen:
 docker buildx imagetools inspect ghcr.io/mvdb/southbyte-alertbridge@sha256:<digest> --format '{{json .SBOM}}'
 docker buildx imagetools inspect ghcr.io/mvdb/southbyte-alertbridge@sha256:<digest> --format '{{json .Provenance}}'
 ```
+
+**Signatur prüfen** (ab 0.5.2; ältere Images sind nicht signiert). Die Signatur entsteht ohne
+langlebigen Schlüssel: Das OIDC-Token des Release-Laufs belegt Repository, Workflow und Tag,
+Sigstore stellt dafür ein kurzlebiges Zertifikat aus, und jede Signatur steht im öffentlichen
+Transparenzlog Rekor. Prüfen heißt deshalb: Stammt die Signatur aus `ci.yml` dieses
+Repositorys beim erwarteten Tag? Mit cosign v3, Digest und Tag aus den Release-Notizen:
+
+```bash
+cosign verify ghcr.io/mvdb/southbyte-alertbridge@sha256:<digest> \
+  --certificate-identity "https://github.com/MvdB/southbyte-alertbridge/.github/workflows/ci.yml@refs/tags/v<version>" \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+Im Cluster kann eine Admission-Policy (etwa Kyverno oder der Sigstore Policy Controller) mit
+denselben zwei Angaben nur signierte Images zulassen; als Identität dann einen regulären
+Ausdruck auf `…/ci.yml@refs/tags/v*` statt eines festen Tags.

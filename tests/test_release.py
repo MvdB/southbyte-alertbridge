@@ -268,6 +268,21 @@ def test_release_mit_beleg_commit_und_basis(release):
     assert sum(a.endswith((".cdx.json", ".spdx.json")) for a in argumente) == 4
 
 
+def test_release_nennt_signaturpruefung_fuer_genau_diesen_tag(release):
+    """Der Befehl muss kopierbar sein: Digest, Workflow und Tag eingesetzt, Zeilen fortgesetzt."""
+    lauf = release_anlegen(release)
+    assert lauf.returncode == 0, lauf.stdout + lauf.stderr
+    notizen = (release / "release.txt.notizen").read_text(encoding="utf-8")
+    assert "## Signatur prüfen" in notizen
+    assert (
+        f"cosign verify ghcr.io/mvdb/southbyte-alertbridge@{DIGEST} \\\n"
+        '  --certificate-identity "https://github.com/MvdB/southbyte-alertbridge/.github/'
+        'workflows/ci.yml@refs/tags/v9.9.9" \\\n'
+        "  --certificate-oidc-issuer https://token.actions.githubusercontent.com\n"
+    ) in notizen
+    assert "keyless mit cosign signiert" in notizen
+
+
 @pytest.mark.parametrize(
     "datei", ["grype-schwelle-arm64.json", "sbom-arm64.cdx.json", "nachweis-amd64.md"]
 )

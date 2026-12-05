@@ -30,14 +30,11 @@ statt sie ungefragt zu bauen.
 
 ## Vorschläge, nicht gebaut
 
-8. **Image-Signatur** mit cosign. Die schlüssellose Signatur trägt jede Signatur in das
-   öffentliche Transparenzlog von Sigstore ein, samt Repo-Name und Commit; deshalb erst
-   sinnvoll, wenn das Repo öffentlich ist.
-9. **Zugangsdaten aus Dateien** (z. B. `RAINBOW_PASSWORD_FILE`) statt aus der Umgebung.
+8. **Zugangsdaten aus Dateien** (z. B. `RAINBOW_PASSWORD_FILE`) statt aus der Umgebung.
    Unter Docker landen Werte aus `--env-file` in der Container-Konfiguration und sind für
    jeden mit Zugriff auf den Docker-Socket per `docker inspect` lesbar; in Kubernetes ist
    der Gewinn gegenüber `secretKeyRef` aus einem Secret klein. Noch zu besprechen.
-10. **Vorgeschalteter, gepflegter Server oder Proxy** (z. B. Envoy als Sidecar) statt des
+9. **Vorgeschalteter, gepflegter Server oder Proxy** (z. B. Envoy als Sidecar) statt des
    eigenen Eingangs auf Basis von `http.server`. Für den vorgesehenen Einsatz – nur
    clusterintern, hinter der NetworkPolicy, wenig Verkehr – genügen die Schutzmaßnahmen
    der Bridge (`docs/betrieb.md`, Abschnitt 10). Muss die Bridge breiter erreichbar sein,
@@ -45,5 +42,5 @@ statt sie ungefragt zu bauen.
 
 ## Bewusst nicht enthalten
 
-11. **Auswertung der SBOM**, etwa in Dependency-Track. Die Bridge liefert die SBOM-Dateien
+10. **Auswertung der SBOM**, etwa in Dependency-Track. Die Bridge liefert die SBOM-Dateien
     an jedem Release; die Auswertung liegt beim Betreiber.
