@@ -348,7 +348,7 @@ curl --cacert ca.crt -X POST \
 
 **Eingang:**
 - Kein Ingress, kein NodePort, kein LoadBalancer. Der Service ist ClusterIP.
-- **TLS:** Die Bridge spricht auf Port 8080 nur HTTPS (mindestens TLS 1.2), mit Zertifikat
+- **TLS:** Die Bridge spricht auf Port 8080 nur HTTPS (mindestens TLS 1.2, ohne Neuverhandlung), mit Zertifikat
   aus `BRIDGE_TLS_CERT`/`BRIDGE_TLS_KEY`. Klartext auf demselben Port beantwortet sie nicht.
   Handshake, Kopf und Body müssen zusammen binnen 15 s ankommen.
 - **Zertifikatswechsel:** Ändern sich die Dateien, lädt die Bridge sie bei der nächsten
@@ -571,8 +571,14 @@ gleicht das so aus:
 - **Verbindungen:** höchstens 64 offen, jede mit eigenem Thread. Die Grenze greift vor dem
   Lesen der Anfrage, also auch ohne Token und auch für `/healthz`; darüber wird die
   Verbindung sofort geschlossen.
-- **TLS:** Python-`ssl` mit TLS ab 1.2; der Handshake läuft im Thread der Verbindung, nicht
-  im annehmenden, und zählt zur Frist von 15 s.
+- **TLS:** Python-`ssl` mit TLS ab 1.2, ohne Neuverhandlung (TLS 1.2; Python schaltet sie
+  nicht von selbst ab); der Handshake läuft im Thread der Verbindung, nicht im annehmenden,
+  und zählt zur Frist von 15 s.
+- **Inhalt:** Linkziele außer `http://`, `https://`, `mailto:` und `#` (z. B. `javascript:`,
+  `data:`, relative Pfade) bekommen ein `#` vorangestellt und werden so zum Sprung innerhalb
+  der Seite – in Inline-Links und Bildern, Autolinks und Link-Definitionen, auch innerhalb
+  von Code. Wie der Rainbow-Client Markdown darstellt, ist nicht dokumentiert; das ist eine
+  zusätzliche Schranke, kein Ersatz für die Prüfung im Client.
 - **Eingang:** Pausen höchstens 10 s; Handshake, Kopf und Body zusammen höchstens 15 s;
   Anfragezeile und Kopf zusammen höchstens 8 KiB und 32 Kopfzeilen (sonst `414` bzw. `431`),
   geprüft, bevor sie vollständig im Speicher liegen; Body höchstens 64 KiB (sonst `413`);

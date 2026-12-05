@@ -140,6 +140,21 @@ def test_max_zeichen_ausserhalb_der_grenzen(wert):
     assert "BRIDGE_MAX_CHARS muss eine Zahl von 100 bis 4000" in fehler(BRIDGE_MAX_CHARS=wert)
 
 
+# „²“ hält str.isdigit() für eine Ziffer, int() nicht; arabisch-indische Ziffern nimmt int()
+# an. Sehr lange Ziffernfolgen lehnt int() ab. Alles das ist ein Konfigurationsfehler, ohne
+# Wert in der Meldung.
+@pytest.mark.parametrize("name", ["BRIDGE_MAX_CHARS", "BRIDGE_PORT"])
+@pytest.mark.parametrize("wert", ["²", "1²", "١٢٠", "1" * 5000, "+120"])
+def test_zahlen_nur_aus_ascii_ziffern(name, wert):
+    meldung = fehler(**{name: wert})
+    assert f"{name} muss eine Zahl von" in meldung
+    assert wert not in meldung
+
+
+def test_zahl_mit_fuehrenden_nullen():
+    assert laden(BRIDGE_MAX_CHARS="0120", BRIDGE_PORT="08080").max_zeichen == 120
+
+
 def test_max_zeichen_obergrenze_4000():
     assert laden(BRIDGE_MAX_CHARS="4000").max_zeichen == 4000
 

@@ -7,13 +7,14 @@ Laufzeitabhängigkeiten.
 ## Was tut die Bridge?
 
 Ein Absender schickt `POST /hooks/<token>` mit Slack-JSON per HTTPS. Die Bridge sucht die
-Bubble zum Token und setzt Slack-mrkdwn in Markdown um. Dann sendet sie den Text als
-Nachricht eines technischen Rainbow-Nutzers in diese Bubble.
+Bubble zum Token und setzt Slack-mrkdwn in Markdown um. Linkziele bleiben nur mit
+`http://`, `https://`, `mailto:` oder `#` als Link; andere (etwa `javascript:`) entschärft
+sie. Dann sendet sie den Text als Nachricht eines technischen Rainbow-Nutzers in diese Bubble.
 
 | Kennzahl | Wert |
 |---|---|
 | Laufzeitabhängigkeiten | 0 (nur Python-Standardbibliothek, Python 3.14) |
-| Eingang | HTTPS ab TLS 1.2 mit eigenem Zertifikat; `text`, ersatzweise `attachments[].fallback` bzw. `title` + `text` |
+| Eingang | HTTPS ab TLS 1.2 ohne Neuverhandlung, mit eigenem Zertifikat; `text`, ersatzweise `attachments[].fallback` bzw. `title` + `text` |
 | Ausgaben je Alert | bis zu 5 Nachrichten zu höchstens 1000 Zeichen (einstellbar bis 4000) |
 | Dringlichkeit je Route | Standard, Information, Important, Emergency |
 | Antwortzeit-Grenze | 15 s je Alert, sonst `504` |
@@ -71,5 +72,8 @@ Sicherheitslücken bitte vertraulich melden: [SECURITY.md](SECURITY.md).
 
 Offene Punkte und bewusst nicht gebaute Erweiterungen:
 [docs/offene-punkte.md](docs/offene-punkte.md). Lizenz: MIT.
+
+Unabhängiges Projekt, nicht von Alcatel-Lucent Enterprise herausgegeben oder unterstützt.
+Alcatel-Lucent, Rainbow und Slack sind Marken ihrer jeweiligen Inhaber.
 
 Built by [southbyte](https://southbyte.de).

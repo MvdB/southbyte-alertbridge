@@ -5,9 +5,11 @@
 # Pakettyp (alle Felder müssen passen). Ändert sich die Version (neues Basis-Image) oder der
 # Fix-Status (Debian liefert einen Fix), greift sie nicht mehr, und der Fund meldet sich
 # wieder. tests/test_workflow.py lässt die CI nach dem Prüfdatum scheitern.
-# Stand der Bewertung: 2026-11-20, Grype 0.118.0 (wie scan-action v7.4.2) mit Datenbank vom
-# 2026-11-20 auf der SBOM von Syft 1.54.0 je Plattform; Basis-Image python:3.14.10-slim
-# (Digest im Dockerfile). amd64 und arm64 ergeben dieselben Bindungen.
+# Stand der Bewertung: 2026-12-04, Grype 0.118.0 (wie scan-action v7.4.2) mit Datenbank vom
+# 2026-12-04 auf der SBOM von Syft 1.54.0 je Plattform; Basis-Image python:3.14.10-slim
+# (Digest im Dockerfile, Tag zuletzt gepusht 2026-11-27). amd64 und arm64 ergeben dieselben
+# Bindungen. Die OpenSSL-Regeln binden fix-state fixed: Debian hat am 2026-12-04 mit
+# DSA-6682-1 behoben (3.5.10-1~deb13u1), das Basis-Image enthält noch 3.5.9-1~deb13u1.
 ignore:
   - vulnerability: CVE-2025-69720
     fix-state: wont-fix
@@ -24,26 +26,33 @@ ignore:
       type: deb
     reason: "Entscheidung: ausgenommen, nicht ausnutzbar: erase_if auf priority_queue in libstdc++; CPython und die Bridge enthalten keinen C++-Code, der es nutzt. Quelle: Debian Security Tracker, trixie: offen, no-dsa (Minor issue), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2027-02-18"
   - vulnerability: CVE-2026-107493
-    fix-state: not-fixed
+    fix-state: fixed
     package:
       name: "^(libssl3t64|openssl|openssl\\-provider\\-legacy)$"
-      version: "3.5.7-1~deb13u3"
+      version: "3.5.9-1~deb13u1"
       type: deb
-    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: PEM_X509_INFO_read_bio_ex nur, wenn die Anwendung einen eigenen Stack übergibt und das Lesen scheitert. Die Bridge nutzt OpenSSL nur über das ssl-Modul von Python: TLS 1.2/1.3 über TCP, X.509-Prüfung, PEM aus Dateien des Betreibers. PEM-Dateien kommen nur vom Betreiber, nicht über das Netz. Quelle: Debian Security Tracker, trixie: offen, noch kein Fix (kein no-dsa), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2026-12-04"
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: PEM_X509_INFO_read_bio_ex nur, wenn die Anwendung einen eigenen Stack übergibt und das Lesen scheitert. Die Bridge nutzt OpenSSL nur über das ssl-Modul von Python: TLS 1.2/1.3 über TCP, X.509-Prüfung, PEM aus Dateien des Betreibers. PEM-Dateien kommen nur vom Betreiber, nicht über das Netz. Quelle: Debian Security Tracker, trixie: behoben in 3.5.10-1~deb13u1 (DSA-6682-1 vom 2026-12-04), im Basis-Image noch 3.5.9-1~deb13u1; Stand 2026-12-04. Verantwortlich: MvdB. Prüfen bis 2026-12-18"
+  - vulnerability: CVE-2026-107494
+    fix-state: fixed
+    package:
+      name: "^(libssl3t64|openssl|openssl\\-provider\\-legacy)$"
+      version: "3.5.9-1~deb13u1"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: QUIC (RETIRE_CONNECTION_ID-Frames ohne Grenze). Die Bridge nutzt OpenSSL nur über das ssl-Modul von Python: TLS 1.2/1.3 über TCP, X.509-Prüfung, PEM aus Dateien des Betreibers. QUIC kommt darin nicht vor. Quelle: Debian Security Tracker, trixie: behoben in 3.5.10-1~deb13u1 (DSA-6682-1 vom 2026-12-04), im Basis-Image noch 3.5.9-1~deb13u1; Stand 2026-12-04. Verantwortlich: MvdB. Prüfen bis 2026-12-18"
   - vulnerability: CVE-2026-107496
-    fix-state: not-fixed
+    fix-state: fixed
     package:
       name: "^(libssl3t64|openssl|openssl\\-provider\\-legacy)$"
-      version: "3.5.7-1~deb13u3"
+      version: "3.5.9-1~deb13u1"
       type: deb
-    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: CMS_encrypt. Die Bridge nutzt OpenSSL nur über das ssl-Modul von Python: TLS 1.2/1.3 über TCP, X.509-Prüfung, PEM aus Dateien des Betreibers. CMS kommt darin nicht vor. Quelle: Debian Security Tracker, trixie: offen, noch kein Fix (kein no-dsa), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2026-12-04"
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: CMS_encrypt. Die Bridge nutzt OpenSSL nur über das ssl-Modul von Python: TLS 1.2/1.3 über TCP, X.509-Prüfung, PEM aus Dateien des Betreibers. CMS kommt darin nicht vor. Quelle: Debian Security Tracker, trixie: behoben in 3.5.10-1~deb13u1 (DSA-6682-1 vom 2026-12-04), im Basis-Image noch 3.5.9-1~deb13u1; Stand 2026-12-04. Verantwortlich: MvdB. Prüfen bis 2026-12-18"
   - vulnerability: CVE-2026-119170
     fix-state: fixed
     package:
       name: "^(python)$"
       version: "3.14.10"
       type: binary
-    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: hashlib nur mit OpenSSL im FIPS-Modus, den das Image nicht nutzt. Quelle: Python Security Advisory, behoben in 3.14.11; noch kein Image auf Docker Hub, Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2026-12-04"
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: hashlib nur mit OpenSSL im FIPS-Modus, den das Image nicht nutzt. Quelle: Python Security Advisory, behoben in 3.14.11; noch kein Image auf Docker Hub, Stand 2026-12-04. Verantwortlich: MvdB. Prüfen bis 2026-12-18"
   - vulnerability: CVE-2026-119373
     fix-state: wont-fix
     package:
@@ -65,27 +74,20 @@ ignore:
       version: "3.46.1-7+deb13u2"
       type: deb
     reason: "Entscheidung: ausgenommen, nicht ausnutzbar: SQLite-Session-Erweiterung; die Bridge importiert sqlite3 nicht. Quelle: Debian Security Tracker, trixie: offen, no-dsa (Minor issue), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2027-02-18"
-  - vulnerability: CVE-2026-124709
-    fix-state: not-fixed
+  - vulnerability: CVE-2026-121482
+    fix-state: fixed
     package:
       name: "^(libssl3t64|openssl|openssl\\-provider\\-legacy)$"
-      version: "3.5.7-1~deb13u3"
+      version: "3.5.9-1~deb13u1"
       type: deb
-    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: QUIC-Server. Die Bridge nutzt OpenSSL nur über das ssl-Modul von Python: TLS 1.2/1.3 über TCP, X.509-Prüfung, PEM aus Dateien des Betreibers. QUIC kommt darin nicht vor. Quelle: Debian Security Tracker, trixie: offen, noch kein Fix (kein no-dsa), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2026-12-04"
-  - vulnerability: CVE-2026-19499
-    fix-state: wont-fix
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: Prüfung von CMS- und PKCS#7-SignedData mit CRL-Prüfung. Die Bridge nutzt OpenSSL nur über das ssl-Modul von Python: TLS 1.2/1.3 über TCP, X.509-Prüfung, PEM aus Dateien des Betreibers. CMS und PKCS#7 kommen darin nicht vor, eine CRL-Prüfung ist nicht eingeschaltet. Quelle: Debian Security Tracker, trixie: behoben in 3.5.10-1~deb13u1 (DSA-6682-1 vom 2026-12-04), im Basis-Image noch 3.5.9-1~deb13u1; Stand 2026-12-04. Verantwortlich: MvdB. Prüfen bis 2026-12-18"
+  - vulnerability: CVE-2026-124709
+    fix-state: fixed
     package:
-      name: "^(libc\\-bin|libc6)$"
-      version: "2.41-12+deb13u4"
+      name: "^(libssl3t64|openssl|openssl\\-provider\\-legacy)$"
+      version: "3.5.9-1~deb13u1"
       type: deb
-    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: strfmon in glibc; von Python und der Bridge nicht aufgerufen. Quelle: Debian Security Tracker, trixie: offen, no-dsa (Minor issue), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2027-02-18"
-  - vulnerability: CVE-2026-5435
-    fix-state: wont-fix
-    package:
-      name: "^(libc\\-bin|libc6)$"
-      version: "2.41-12+deb13u4"
-      type: deb
-    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: veraltete ns_printrr/fp_nquery in glibc; nicht aufgerufen. Quelle: Debian Security Tracker, trixie: offen, no-dsa (Minor issue), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2027-02-18"
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: QUIC-Server. Die Bridge nutzt OpenSSL nur über das ssl-Modul von Python: TLS 1.2/1.3 über TCP, X.509-Prüfung, PEM aus Dateien des Betreibers. QUIC kommt darin nicht vor. Quelle: Debian Security Tracker, trixie: behoben in 3.5.10-1~deb13u1 (DSA-6682-1 vom 2026-12-04), im Basis-Image noch 3.5.9-1~deb13u1; Stand 2026-12-04. Verantwortlich: MvdB. Prüfen bis 2026-12-18"
   - vulnerability: CVE-2026-54369
     fix-state: wont-fix
     package:
@@ -195,30 +197,23 @@ ignore:
     fix-state: wont-fix
     package:
       name: "^(libc\\-bin|libc6)$"
-      version: "2.41-12+deb13u4"
+      version: "2.41-12+deb13u5"
       type: deb
-    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: gettext mit LANGUAGE in glibc; die Umgebung des Containers setzt nur der Betreiber. Quelle: Debian Security Tracker, trixie: offen, no-dsa (Minor issue), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2027-02-18"
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: gettext mit LANGUAGE in glibc; die Umgebung des Containers setzt nur der Betreiber. Quelle: Debian Security Tracker, trixie: offen, no-dsa (Minor issue), Stand 2026-12-04. Verantwortlich: MvdB. Prüfen bis 2027-03-04"
   - vulnerability: CVE-2026-84786
-    fix-state: not-fixed
-    package:
-      name: "^(libssl3t64|openssl|openssl\\-provider\\-legacy)$"
-      version: "3.5.7-1~deb13u3"
-      type: deb
-    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: TLS-Client mit DANE. Die Bridge nutzt OpenSSL nur über das ssl-Modul von Python: TLS 1.2/1.3 über TCP, X.509-Prüfung, PEM aus Dateien des Betreibers. DANE ist dort nicht eingeschaltet. Quelle: Debian Security Tracker, trixie: offen, noch kein Fix (kein no-dsa), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2026-12-04"
-  - vulnerability: CVE-2026-85091
     fix-state: fixed
     package:
-      name: "^(zlib1g)$"
-      version: "1:1.3.dfsg+really1.3.1-1+b1"
+      name: "^(libssl3t64|openssl|openssl\\-provider\\-legacy)$"
+      version: "3.5.9-1~deb13u1"
       type: deb
-    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: gzwrite in zlib; die Bridge schreibt keine gz-Dateien. Quelle: Debian Security Tracker, trixie: behoben in 1:1.3.dfsg+really1.3.1-1+deb13u1; Basis-Image noch nicht neu gebaut (Digest auf Docker Hub unverändert), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2026-12-04"
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: TLS-Client mit DANE. Die Bridge nutzt OpenSSL nur über das ssl-Modul von Python: TLS 1.2/1.3 über TCP, X.509-Prüfung, PEM aus Dateien des Betreibers. DANE ist dort nicht eingeschaltet. Quelle: Debian Security Tracker, trixie: behoben in 3.5.10-1~deb13u1 (DSA-6682-1 vom 2026-12-04), im Basis-Image noch 3.5.9-1~deb13u1; Stand 2026-12-04. Verantwortlich: MvdB. Prüfen bis 2026-12-18"
   - vulnerability: CVE-2026-88823
-    fix-state: not-fixed
+    fix-state: fixed
     package:
       name: "^(libssl3t64|openssl|openssl\\-provider\\-legacy)$"
-      version: "3.5.7-1~deb13u3"
+      version: "3.5.9-1~deb13u1"
       type: deb
-    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: AES-GCM-SIV (leere AAD). Die Bridge nutzt OpenSSL nur über das ssl-Modul von Python: TLS 1.2/1.3 über TCP, X.509-Prüfung, PEM aus Dateien des Betreibers. AES-GCM-SIV ist keine TLS-Cipher-Suite und wird nicht aufgerufen. Quelle: Debian Security Tracker, trixie: offen, noch kein Fix (kein no-dsa), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2026-12-04"
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: AES-GCM-SIV (leere AAD). Die Bridge nutzt OpenSSL nur über das ssl-Modul von Python: TLS 1.2/1.3 über TCP, X.509-Prüfung, PEM aus Dateien des Betreibers. AES-GCM-SIV ist keine TLS-Cipher-Suite und wird nicht aufgerufen. Quelle: Debian Security Tracker, trixie: behoben in 3.5.10-1~deb13u1 (DSA-6682-1 vom 2026-12-04), im Basis-Image noch 3.5.9-1~deb13u1; Stand 2026-12-04. Verantwortlich: MvdB. Prüfen bis 2026-12-18"
   - vulnerability: CVE-2026-9538
     fix-state: wont-fix
     package:
@@ -234,16 +229,16 @@ ignore:
       type: deb
     reason: "Entscheidung: ausgenommen, nicht ausnutzbar: aligned operator new in libstdc++; CPython und die Bridge enthalten keinen C++-Code, der es nutzt. Quelle: Debian Security Tracker, trixie: offen, no-dsa (Minor issue), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2027-02-18"
   - vulnerability: CVE-2026-95691
-    fix-state: not-fixed
+    fix-state: fixed
     package:
       name: "^(libssl3t64|openssl|openssl\\-provider\\-legacy)$"
-      version: "3.5.7-1~deb13u3"
+      version: "3.5.9-1~deb13u1"
       type: deb
-    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: QUIC (CRYPTO-Frame). Die Bridge nutzt OpenSSL nur über das ssl-Modul von Python: TLS 1.2/1.3 über TCP, X.509-Prüfung, PEM aus Dateien des Betreibers. QUIC kommt darin nicht vor. Quelle: Debian Security Tracker, trixie: offen, noch kein Fix (kein no-dsa), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2026-12-04"
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: QUIC (CRYPTO-Frame). Die Bridge nutzt OpenSSL nur über das ssl-Modul von Python: TLS 1.2/1.3 über TCP, X.509-Prüfung, PEM aus Dateien des Betreibers. QUIC kommt darin nicht vor. Quelle: Debian Security Tracker, trixie: behoben in 3.5.10-1~deb13u1 (DSA-6682-1 vom 2026-12-04), im Basis-Image noch 3.5.9-1~deb13u1; Stand 2026-12-04. Verantwortlich: MvdB. Prüfen bis 2026-12-18"
   - vulnerability: CVE-2026-95692
-    fix-state: not-fixed
+    fix-state: fixed
     package:
       name: "^(libssl3t64|openssl|openssl\\-provider\\-legacy)$"
-      version: "3.5.7-1~deb13u3"
+      version: "3.5.9-1~deb13u1"
       type: deb
-    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: AES-GCM-SIV (kurze IV). Die Bridge nutzt OpenSSL nur über das ssl-Modul von Python: TLS 1.2/1.3 über TCP, X.509-Prüfung, PEM aus Dateien des Betreibers. AES-GCM-SIV ist keine TLS-Cipher-Suite und wird nicht aufgerufen. Quelle: Debian Security Tracker, trixie: offen, noch kein Fix (kein no-dsa), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2026-12-04"
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: AES-GCM-SIV (kurze IV). Die Bridge nutzt OpenSSL nur über das ssl-Modul von Python: TLS 1.2/1.3 über TCP, X.509-Prüfung, PEM aus Dateien des Betreibers. AES-GCM-SIV ist keine TLS-Cipher-Suite und wird nicht aufgerufen. Quelle: Debian Security Tracker, trixie: behoben in 3.5.10-1~deb13u1 (DSA-6682-1 vom 2026-12-04), im Basis-Image noch 3.5.9-1~deb13u1; Stand 2026-12-04. Verantwortlich: MvdB. Prüfen bis 2026-12-18"

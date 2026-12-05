@@ -43,6 +43,9 @@ class AblaufUnbekannt(OSError):
 def kontext_laden(zertifikat: str, schluessel: str) -> ssl.SSLContext:
     kontext = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     kontext.minimum_version = ssl.TLSVersion.TLSv1_2
+    # Keine Neuverhandlung unter TLS 1.2 (TLS 1.3 kennt sie nicht): Ein Absender könnte sonst
+    # innerhalb der Lesefrist wiederholt Handshakes auslösen. Python setzt das nicht von selbst.
+    kontext.options |= ssl.OP_NO_RENEGOTIATION
     kontext.load_cert_chain(zertifikat, schluessel)
     return kontext
 

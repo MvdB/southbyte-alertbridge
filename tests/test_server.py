@@ -696,6 +696,13 @@ def test_tls_healthz_und_webhook(bridge_tls, sender):
     assert sender.aufrufe == [(BUBBLE_A, [("per TLS", "per TLS")])]
 
 
+def test_tls_kontext_ab_1_2_ohne_neuverhandlung(tls_dateien):
+    bridge = tls_dateien / "bridge"
+    kontext = tls_modul.kontext_laden(str(bridge / "tls.crt"), str(bridge / "tls.key"))
+    assert kontext.minimum_version == ssl.TLSVersion.TLSv1_2
+    assert kontext.options & ssl.OP_NO_RENEGOTIATION
+
+
 def test_tls_kein_klartext(bridge_tls, protokoll):
     try:
         antwort = roh(bridge_tls, b"GET /healthz HTTP/1.1\r\nHost: x\r\n\r\n")

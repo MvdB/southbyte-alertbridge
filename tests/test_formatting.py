@@ -74,6 +74,72 @@ def test_slack_zu_markdown(slack, markdown):
     assert slack_zu_markdown(slack) == markdown
 
 
+TAB = "\t"
+
+
+@pytest.mark.parametrize(
+    ("slack", "markdown"),
+    [
+        # Inline-Links und Bilder
+        ("[ok](javascript:alert(1))", "[ok](#javascript:alert(1))"),
+        ("![bild](data:image/png;base64,AAAA)", "![bild](#data:image/png;base64,AAAA)"),
+        ("[x]( JavaScript:alert(1))", "[x](# JavaScript:alert(1))"),
+        ("[x](\njavascript:alert(1))", "[x](#\njavascript:alert(1))"),
+        (f"[x](<java{TAB}script:alert(1)>)", f"[x](#<java{TAB}script:alert(1)>)"),
+        ("[x](&#106;avascript:alert(1))", "[x](#&#106;avascript:alert(1))"),
+        ("[x](/relativ)", "[x](#/relativ)"),
+        # Autolinks, auch aus Entitäten und aus Slack-Links mit anderem Schema
+        ("<javascript:alert(1)>", "<#javascript:alert(1)>"),
+        ("&lt;javascript:alert(1)&gt;", "<#javascript:alert(1)>"),
+        ("<javascript:alert(1)|klick>", "<#javascript:alert(1)|klick>"),
+        # Link-Definitionen, auch in Zitat und Liste
+        ("[r]: javascript:alert(1)", "[r]: #javascript:alert(1)"),
+        ('> [r]: data:x "Titel"', '> [r]: #data:x "Titel"'),
+        ("- [r]:\n  vbscript:x", "- [r]:\n  #vbscript:x"),
+        # Linktext eines Slack-Links, der selbst ein Linkziel einschleust
+        (
+            "<https://ok.beispiel.invalid|a](javascript:x>",
+            "[a](#javascript:x](https://ok.beispiel.invalid)",
+        ),
+        # Auch in Code: Was die Bridge für Code hält, sieht der Renderer womöglich anders.
+        ("`[x](javascript:1)`", "`[x](#javascript:1)`"),
+        ("x ```\n\n[a](javascript:1)\n\n```", "x ```\n\n[a](#javascript:1)\n\n```"),
+    ],
+)
+def test_linkziele_ausser_web_mail_und_anker_werden_entschaerft(slack, markdown):
+    assert slack_zu_markdown(slack) == markdown
+    assert slack_zu_markdown(markdown) == markdown
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[x](https://ok.beispiel.invalid/a?b=1)",
+        "[x](HTTPS://OK.BEISPIEL.INVALID)",
+        "[x](http://ok.beispiel.invalid)",
+        "[x](mailto:team@beispiel.invalid)",
+        "[x](#anker)",
+        "[x]( <https://ok.beispiel.invalid>)",
+        "<https://ok.beispiel.invalid>",
+        "<mailto:team@beispiel.invalid>",
+        "<team@beispiel.invalid>",
+        "[r]: https://ok.beispiel.invalid",
+        "[WARN]: Platte voll",
+        "[INFO]: (gleich wieder da",
+        "Status [OK] (2 von 3 Knoten)",
+        "[Num Alerts: 2]",
+        "Zeit 10:30, Quote 3:1",
+    ],
+)
+def test_erlaubte_linkziele_und_normaler_text_bleiben(text):
+    assert slack_zu_markdown(text) == text
+
+
+def test_klartext_zeigt_entschaerftes_ziel():
+    markdown = slack_zu_markdown("[ok](javascript:alert(1))")
+    assert markdown_zu_klartext(markdown) == "ok (#javascript:alert(1))"
+
+
 def test_klartext_aus_codeblock_und_autolink():
     assert markdown_zu_klartext("```text\nZeile\n```\n<https://beispiel.invalid>") == (
         "Zeile\n\nhttps://beispiel.invalid"
