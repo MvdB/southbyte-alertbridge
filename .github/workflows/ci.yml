@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Pull Request: prüfen, Image je Plattform bauen (ohne Push) und prüfen, SBOM, Schwachstellen-Scan.
 # Tag v*: zusätzlich Multi-Arch-Push nach ghcr.io mit SBOM- und Provenienz-Attestierung,
-# Nachweis je Plattform am gepushten Image (Prüfung, SBOM-Dateien, Scan) und GitHub-Release.
+# Nachweis je Plattform am gepushten Image (Prüfung, SBOM-Dateien, Scan), Keyless-Signatur
+# mit cosign und GitHub-Release.
 # Plattformen: linux/amd64 nativ, linux/arm64 unter QEMU.
 # Alle Actions per Commit-SHA gepinnt; der Kommentar nennt die Version.
 name: CI
@@ -370,8 +371,43 @@ jobs:
           IMAGE_TAG: ${{ needs.veroeffentlichen.outputs.image_tag }}
         run: bash .github/skripte/image-markieren.sh "$IMAGE_PRUEFUNG@$DIGEST" "$IMAGE:$IMAGE_TAG"
 
+  # Keyless-Signatur mit cosign (Sigstore), erst nachdem „markieren“ das Image ins öffentliche
+  # Paket kopiert hat. Das OIDC-Token dieses Laufs belegt Repository, Workflow und Tag; Fulcio
+  # stellt dafür ein kurzlebiges Zertifikat aus. Die Signatur liegt im Paket neben dem Image,
+  # der Eintrag im öffentlichen Transparenzlog Rekor (mit Repo, Workflow, Tag und Commit).
+  # Signiert wird der Multi-Arch-Index per Digest; die Prüfung direkt danach bindet die
+  # Signatur an genau diesen Workflow und Tag. Ein OIDC-Token darf nur dieser Job anfordern.
+  signieren:
+    needs: [veroeffentlichen, markieren]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: write
+      id-token: write
+    steps:
+      # Installiert die im Action-Release festgelegte cosign-Version und prüft deren Prüfsumme.
+      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Image per Digest signieren
+        env:
+          DIGEST: ${{ needs.veroeffentlichen.outputs.digest }}
+        run: cosign sign --yes "$IMAGE@$DIGEST"
+      - name: Signatur prüfen (gebunden an diesen Workflow und Tag)
+        env:
+          DIGEST: ${{ needs.veroeffentlichen.outputs.digest }}
+        run: |
+          cosign verify "$IMAGE@$DIGEST" \
+            --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/ci.yml@$GITHUB_REF" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com > /dev/null
+          echo "Signatur gültig: $IMAGE@$DIGEST"
+
   release:
-    needs: [pruefen, veroeffentlichen, nachweis, markieren]
+    needs: [pruefen, veroeffentlichen, nachweis, markieren, signieren]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
