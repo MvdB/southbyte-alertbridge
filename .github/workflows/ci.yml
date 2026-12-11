@@ -129,7 +129,7 @@ jobs:
           REVISION: ${{ steps.args.outputs.revision }}
         run: bash .github/skripte/image-pruefen.sh "$LOKAL" "$ERWARTET" "$REVISION"
       - name: SBOM (CycloneDX)
-        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           image: ${{ env.LOKAL }}
           format: cyclonedx-json
@@ -137,7 +137,7 @@ jobs:
           upload-artifact: false
           upload-release-assets: false
       - name: SBOM (SPDX)
-        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           image: ${{ env.LOKAL }}
           format: spdx-json
@@ -145,7 +145,7 @@ jobs:
           upload-artifact: false
           upload-release-assets: false
       - name: Grype-Bericht (Tabelle ohne die Ausnahmen; die stehen im JSON der Schwelle)
-        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           sbom: sbom.cdx.json
           config: .grype.yaml
@@ -153,7 +153,7 @@ jobs:
           output-format: table
           output-file: grype.txt
       - name: Grype-Schwelle (ab high, mit oder ohne Fix; Ausnahmen nur aus .grype.yaml)
-        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           sbom: sbom.cdx.json
           config: .grype.yaml
@@ -283,7 +283,7 @@ jobs:
           docker pull "$IMAGE_PRUEFUNG@$PLATTFORM_DIGEST"
           bash .github/skripte/image-pruefen.sh "$IMAGE_PRUEFUNG@$PLATTFORM_DIGEST" "$ERWARTET" "$REVISION"
       - name: SBOM vom Digest (CycloneDX)
-        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           image: ${{ env.IMAGE_PRUEFUNG }}@${{ steps.plattform.outputs.digest }}
           registry-username: ${{ github.actor }}
@@ -293,7 +293,7 @@ jobs:
           upload-artifact: false
           upload-release-assets: false
       - name: SBOM vom Digest (SPDX)
-        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           image: ${{ env.IMAGE_PRUEFUNG }}@${{ steps.plattform.outputs.digest }}
           registry-username: ${{ github.actor }}
@@ -303,7 +303,7 @@ jobs:
           upload-artifact: false
           upload-release-assets: false
       - name: Grype-Bericht (Tabelle ohne die Ausnahmen; die stehen im JSON der Schwelle)
-        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           sbom: ${{ env.SBOM_NAME }}.cdx.json
           config: .grype.yaml
@@ -311,7 +311,7 @@ jobs:
           output-format: table
           output-file: grype-${{ matrix.plattform }}.txt
       - name: Grype-Schwelle (ab high, mit oder ohne Fix; Ausnahmen nur aus .grype.yaml)
-        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           sbom: ${{ env.SBOM_NAME }}.cdx.json
           config: .grype.yaml
