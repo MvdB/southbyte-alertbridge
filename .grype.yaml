@@ -5,7 +5,7 @@
 # Pakettyp (alle Felder müssen passen). Ändert sich die Version (neues Basis-Image) oder der
 # Fix-Status (Debian liefert einen Fix), greift sie nicht mehr, und der Fund meldet sich
 # wieder. tests/test_workflow.py lässt die CI nach dem Prüfdatum scheitern.
-# Stand der Bewertung: 2026-12-17; Basis-Image python:3.14.11-slim (Digest im Dockerfile, Tag
+# Stand der Bewertung: 2026-12-18; Basis-Image python:3.15.3-slim (Digest im Dockerfile, Tag
 # zuletzt gepusht 2026-12-11) mit OpenSSL 3.5.10-1~deb13u1 und glibc 2.41-12+deb13u6. Damit
 # entfielen die Regeln für OpenSSL 3.5.9, Python 3.14.10 und CVE-2026-84243 (glibc).
 # Werkzeuge: Syft 1.57.2 (sbom-action v0.24.4) und Grype 0.122.1 (scan-action v7.4.3) mit

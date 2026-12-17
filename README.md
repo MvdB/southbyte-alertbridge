@@ -13,7 +13,7 @@ sie. Dann sendet sie den Text als Nachricht eines technischen Rainbow-Nutzers in
 
 | Kennzahl | Wert |
 |---|---|
-| Laufzeitabhängigkeiten | 0 (nur Python-Standardbibliothek, Python 3.14) |
+| Laufzeitabhängigkeiten | 0 (nur Python-Standardbibliothek, Python 3.15) |
 | Eingang | HTTPS ab TLS 1.2 ohne Neuverhandlung, mit eigenem Zertifikat; `text`, ersatzweise `attachments[].fallback` bzw. `title` + `text` |
 | Ausgaben je Alert | bis zu 5 Nachrichten zu höchstens 1000 Zeichen (einstellbar bis 4000) |
 | Dringlichkeit je Route | Standard, Information, Important, Emergency |
