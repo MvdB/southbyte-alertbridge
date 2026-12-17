@@ -8,8 +8,8 @@
 # Stand der Bewertung: 2026-12-17; Basis-Image python:3.14.11-slim (Digest im Dockerfile, Tag
 # zuletzt gepusht 2026-12-11) mit OpenSSL 3.5.10-1~deb13u1 und glibc 2.41-12+deb13u6. Damit
 # entfielen die Regeln für OpenSSL 3.5.9, Python 3.14.10 und CVE-2026-84243 (glibc).
-# Werkzeuge: Syft und Grype aus sbom-action v0.24.4 und scan-action v7.4.3 je Plattform;
-# amd64 und arm64 ergeben dieselben Bindungen.
+# Werkzeuge: Syft 1.57.2 (sbom-action v0.24.4) und Grype 0.122.1 (scan-action v7.4.3) mit
+# Datenbank vom 2026-12-17 je Plattform; amd64 und arm64 ergeben dieselben Bindungen.
 ignore:
   - vulnerability: CVE-2025-69720
     fix-state: wont-fix
@@ -46,6 +46,13 @@ ignore:
       version: "3.46.1-7+deb13u2"
       type: deb
     reason: "Entscheidung: ausgenommen, nicht ausnutzbar: SQLite-Session-Erweiterung; die Bridge importiert sqlite3 nicht. Quelle: Debian Security Tracker, trixie: offen, no-dsa (Minor issue), Stand 2026-11-20. Verantwortlich: MvdB. Prüfen bis 2027-02-18"
+  - vulnerability: CVE-2026-119586
+    fix-state: wont-fix
+    package:
+      name: "^(libsqlite3\\-0)$"
+      version: "3.46.1-7+deb13u2"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: Befehl .recover der SQLite-Kommandozeile; das Image enthält nur die Bibliothek, kein sqlite3-Programm, und die Bridge importiert sqlite3 nicht. Quelle: Debian Security Tracker, trixie: offen, no-dsa (Minor issue), Stand 2026-12-18. Verantwortlich: MvdB. Prüfen bis 2027-03-17"
   - vulnerability: CVE-2026-146837
     fix-state: wont-fix
     package:
@@ -60,6 +67,34 @@ ignore:
       version: "2.41-12+deb13u6"
       type: deb
     reason: "Entscheidung: ausgenommen, nicht ausnutzbar: wcrtomb und wcsrtombs mit dem Zeichensatz CP1255, den nur die Locale yi_US nutzt; das Image enthält diese Locale nicht, und die Bridge stellt keine Locale ein. Quelle: Debian Security Tracker, trixie: offen, no-dsa (Minor issue), Stand 2026-12-17. Verantwortlich: MvdB. Prüfen bis 2027-03-17"
+  - vulnerability: CVE-2026-148636
+    fix-state: not-fixed
+    package:
+      name: "^(perl\\-base)$"
+      version: "5.40.1-6+deb13u1"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: CPAN::Meta::YAML; das Modul liegt in perl-modules-5.40, das im Image fehlt, nicht in perl-base. Die Bridge startet kein Perl. Quelle: Debian Security Tracker, trixie: offen, noch nicht eingestuft; Dateiliste von perl-base auf packages.debian.org; Stand 2026-12-18. Verantwortlich: MvdB. Prüfen bis 2027-01-15"
+  - vulnerability: CVE-2026-150246
+    fix-state: fixed
+    package:
+      name: "^(login\\.defs|passwd)$"
+      version: "1:4.17.4-2"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: Option --prefix in usermod und verwandten Werkzeugen (shadow); nötig ist ein privilegierter Prozess, der sie mit fremden Argumenten aufruft. Die Bridge ruft sie nie auf und läuft ohne Root, ohne Capabilities und mit no-new-privileges. Quelle: Debian Security Tracker, trixie: behoben in 1:4.17.5-0+deb13u1 (trixie-security), im Basis-Image noch 1:4.17.4-2; Stand 2026-12-18. Verantwortlich: MvdB. Prüfen bis 2027-01-15"
+  - vulnerability: CVE-2026-151128
+    fix-state: not-fixed
+    package:
+      name: "^(perl\\-base)$"
+      version: "5.40.1-6+deb13u1"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: Module::Load (load_remote, autoload_remote); das Modul liegt in perl-modules-5.40, das im Image fehlt, nicht in perl-base. Die Bridge startet kein Perl. Quelle: Debian Security Tracker, trixie: offen, noch nicht eingestuft; Dateiliste von perl-base auf packages.debian.org; Stand 2026-12-18. Verantwortlich: MvdB. Prüfen bis 2027-01-15"
+  - vulnerability: CVE-2026-151129
+    fix-state: not-fixed
+    package:
+      name: "^(perl\\-base)$"
+      version: "5.40.1-6+deb13u1"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: Module::Load (Modulnamen mit führenden Trennzeichen); das Modul liegt in perl-modules-5.40, das im Image fehlt, nicht in perl-base. Die Bridge startet kein Perl. Quelle: Debian Security Tracker, trixie: offen, noch nicht eingestuft; Dateiliste von perl-base auf packages.debian.org; Stand 2026-12-18. Verantwortlich: MvdB. Prüfen bis 2027-01-15"
   - vulnerability: CVE-2026-54369
     fix-state: wont-fix
     package:
