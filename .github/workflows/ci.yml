@@ -16,7 +16,7 @@ permissions:
   contents: read
 
 env:
-  UV_VERSION: "0.13.6"
+  UV_VERSION: "0.13.15"
   IMAGE: ghcr.io/mvdb/southbyte-alertbridge
   # Privates Zwischenpaket: Hier landet das Image beim Tag zuerst und wird geprüft; erst danach
   # kopiert der Job „markieren“ es unverändert (gleicher Digest) nach IMAGE. Das Paket muss in
@@ -63,7 +63,7 @@ jobs:
           else
             bash .github/skripte/geheimnisse-pruefen.sh
           fi
-      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
       - name: Umgebung aus uv.lock (Python aus .python-version)
@@ -130,7 +130,7 @@ jobs:
           REVISION: ${{ steps.args.outputs.revision }}
         run: bash .github/skripte/image-pruefen.sh "$LOKAL" "$ERWARTET" "$REVISION"
       - name: SBOM (CycloneDX)
-        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           image: ${{ env.LOKAL }}
           format: cyclonedx-json
@@ -138,7 +138,7 @@ jobs:
           upload-artifact: false
           upload-release-assets: false
       - name: SBOM (SPDX)
-        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           image: ${{ env.LOKAL }}
           format: spdx-json
@@ -146,7 +146,7 @@ jobs:
           upload-artifact: false
           upload-release-assets: false
       - name: Grype-Bericht (Tabelle ohne die Ausnahmen; die stehen im JSON der Schwelle)
-        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           sbom: sbom.cdx.json
           config: .grype.yaml
@@ -154,7 +154,7 @@ jobs:
           output-format: table
           output-file: grype.txt
       - name: Grype-Schwelle (ab high, mit oder ohne Fix; Ausnahmen nur aus .grype.yaml)
-        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           sbom: sbom.cdx.json
           config: .grype.yaml
@@ -284,7 +284,7 @@ jobs:
           docker pull "$IMAGE_PRUEFUNG@$PLATTFORM_DIGEST"
           bash .github/skripte/image-pruefen.sh "$IMAGE_PRUEFUNG@$PLATTFORM_DIGEST" "$ERWARTET" "$REVISION"
       - name: SBOM vom Digest (CycloneDX)
-        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           image: ${{ env.IMAGE_PRUEFUNG }}@${{ steps.plattform.outputs.digest }}
           registry-username: ${{ github.actor }}
@@ -294,7 +294,7 @@ jobs:
           upload-artifact: false
           upload-release-assets: false
       - name: SBOM vom Digest (SPDX)
-        uses: anchore/sbom-action@66cbf4bc1f1c0d2edc94016e65bc221b6bb0ad6c # v0.24.3
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
         with:
           image: ${{ env.IMAGE_PRUEFUNG }}@${{ steps.plattform.outputs.digest }}
           registry-username: ${{ github.actor }}
@@ -304,7 +304,7 @@ jobs:
           upload-artifact: false
           upload-release-assets: false
       - name: Grype-Bericht (Tabelle ohne die Ausnahmen; die stehen im JSON der Schwelle)
-        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           sbom: ${{ env.SBOM_NAME }}.cdx.json
           config: .grype.yaml
@@ -312,7 +312,7 @@ jobs:
           output-format: table
           output-file: grype-${{ matrix.plattform }}.txt
       - name: Grype-Schwelle (ab high, mit oder ohne Fix; Ausnahmen nur aus .grype.yaml)
-        uses: anchore/scan-action@27805bf3b4e84b4a5c980df22ed233c00390a439 # v7.4.2
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
         with:
           sbom: ${{ env.SBOM_NAME }}.cdx.json
           config: .grype.yaml
@@ -387,7 +387,7 @@ jobs:
       id-token: write
     steps:
       # Installiert die im Action-Release festgelegte cosign-Version und prüft deren Prüfsumme.
-      - uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
