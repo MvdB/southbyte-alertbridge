@@ -23,6 +23,7 @@ sie. Dann sendet sie den Text als Nachricht eines technischen Rainbow-Nutzers in
 | Kopf und Body | Anfragezeile und Kopf höchstens 8 KiB und 32 Zeilen, Body höchstens 64 KiB |
 | Container | `linux/amd64` und `linux/arm64`; läuft als Nutzer 10001, nur Port 8080; 24 MiB Speicher nach Start und einer Anfrage |
 | Release-Schwelle | kein Fund ab `high` im Image, außer begründeten Ausnahmen mit Prüfdatum |
+| Herkunft | SBOM- und Provenienz-Attestierung am Image; ab 0.5.2 keyless signiert (cosign, Prüfbefehl in den Release-Notizen) |
 
 ## Für wen ist sie?
 

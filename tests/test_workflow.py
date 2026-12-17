@@ -42,10 +42,13 @@ def test_beide_plattformen_werden_geprueft_und_gepusht():
 def test_push_und_schreibrechte_nur_wo_noetig():
     assert "push: true" not in TEXT  # gepusht wird nur per Digest (outputs)
     assert TEXT.count("push=true") == 1 and "push=true" in job("veroeffentlichen")
-    assert TEXT.count("packages: write") == 2
-    assert "packages: write" in job("veroeffentlichen") and "packages: write" in job("markieren")
+    assert TEXT.count("packages: write") == 3
+    for name in ("veroeffentlichen", "markieren", "signieren"):
+        assert "packages: write" in job(name), name
     assert "contents: write" in job("release")
     assert TEXT.count("contents: write") == 1
+    # OIDC-Token (Sigstore-Zertifikat) nur für den Job, der signiert.
+    assert TEXT.count("id-token: write") == 1 and "id-token: write" in job("signieren")
 
 
 def test_oeffentliches_paket_erst_nach_dem_nachweis_auf_beiden_plattformen():
@@ -64,7 +67,27 @@ def test_oeffentliches_paket_erst_nach_dem_nachweis_auf_beiden_plattformen():
     assert "needs: [veroeffentlichen, nachweis]" in markieren
     assert 'image-markieren.sh "$IMAGE_PRUEFUNG@$DIGEST" "$IMAGE:$IMAGE_TAG"' in markieren
     assert TEXT.count("image-markieren.sh") == 1
-    assert "needs: [pruefen, veroeffentlichen, nachweis, markieren]" in job("release")
+    assert "needs: [pruefen, veroeffentlichen, nachweis, markieren, signieren]" in job("release")
+
+
+def test_signatur_erst_im_oeffentlichen_paket_per_digest_und_sofort_geprueft():
+    """Signiert wird das Image, das Nutzer ziehen: im öffentlichen Paket, nach „markieren“,
+    per Digest (nie per Tag). Die Prüfung bindet die Signatur an diesen Workflow und Tag."""
+    signieren = job("signieren")
+    assert "needs: [veroeffentlichen, markieren]" in signieren
+    assert "uses: sigstore/cosign-installer@" in signieren
+    assert TEXT.count("cosign sign ") == 1
+    assert 'cosign sign --yes "$IMAGE@$DIGEST"' in signieren
+    assert "DIGEST: ${{ needs.veroeffentlichen.outputs.digest }}" in signieren
+    assert "--key" not in signieren and "$IMAGE_PRUEFUNG" not in signieren
+    pruefung = signieren.split("cosign verify ", 1)[1]
+    assert pruefung.startswith('"$IMAGE@$DIGEST"')
+    assert (
+        '--certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/'
+        'ci.yml@$GITHUB_REF"' in pruefung
+    )
+    assert "--certificate-oidc-issuer https://token.actions.githubusercontent.com" in pruefung
+    assert "regexp" not in signieren
 
 
 def run_bloecke(text: str) -> list[str]:
@@ -243,7 +266,8 @@ def test_image_traegt_den_vollen_commit_und_wird_darauf_geprueft():
 
 
 @pytest.mark.parametrize(
-    "name", ["pruefen", "image", "veroeffentlichen", "nachweis", "markieren", "release"]
+    "name",
+    ["pruefen", "image", "veroeffentlichen", "nachweis", "markieren", "signieren", "release"],
 )
 def test_jeder_job_mit_repository_skript_checkt_vorher_aus(name):
     """Ein Job läuft auf eigenem Runner; ohne Checkout fehlen die Skripte."""

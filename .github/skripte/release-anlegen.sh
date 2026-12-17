@@ -65,11 +65,24 @@ $(cat "$verzeichnis"/nachweis-amd64.md "$verzeichnis"/nachweis-arm64.md | sed 's
   Plattform gezählt); Berichte und angewandte Ausnahmen in den Artefakten \`release-*\`
   dieses Laufs
 - SBOM- und Provenienz-Attestierung hängen am Image in der Registry
+- Image keyless mit cosign signiert (Sigstore, Eintrag im Transparenzlog Rekor), im Lauf
+  gegen diesen Workflow und Tag geprüft
 
 ## Pull
 
 \`\`\`
 docker pull $IMAGE@$DIGEST
+\`\`\`
+
+## Signatur prüfen
+
+Mit cosign v3; die Signatur gilt nur, wenn sie aus dem Workflow \`ci.yml\` dieses Repositorys
+beim Tag \`$TAG\` stammt:
+
+\`\`\`
+cosign verify $IMAGE@$DIGEST \\
+  --certificate-identity "https://github.com/$GITHUB_REPOSITORY/.github/workflows/ci.yml@refs/tags/$TAG" \\
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
 \`\`\`
 
 ## Kubernetes
