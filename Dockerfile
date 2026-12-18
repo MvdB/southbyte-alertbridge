@@ -6,13 +6,13 @@
 #                --build-arg GIT_COMMIT=<7 Zeichen> --build-arg REVISION=<voller Commit-Hash> \
 #                -t southbyte-alertbridge .
 #
-# Die Python-Version steht nur in .python-version. Der Digest gehört zu python:3.14.11-slim
-# (Multi-Arch-Index laut Docker Hub, Tag zuletzt gepusht 2026-12-11, geprüft 2026-12-17).
+# Die Python-Version steht nur in .python-version. Der Digest gehört zu python:3.15.3-slim
+# (Multi-Arch-Index laut Docker Hub, Tag zuletzt gepusht 2026-12-11, geprüft 2026-12-18).
 # Die Prüfung unten bricht den Bau ab, wenn Digest, PYTHON_VERSION und VERSION nicht
 # zusammenpassen. Ob es einen neueren Digest oder eine neuere Patch-Version gibt, prüft
 # .github/workflows/basis-image.yml jede Woche.
 ARG PYTHON_VERSION
-FROM python:${PYTHON_VERSION}-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e
+FROM python:${PYTHON_VERSION}-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d
 
 ARG PYTHON_VERSION
 ARG VERSION

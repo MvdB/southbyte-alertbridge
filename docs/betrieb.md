@@ -113,7 +113,7 @@ Eigenschaften des Images:
 
 | Eigenschaft | Wert |
 |---|---|
-| Basis | `python:3.14.11-slim`, per Digest gepinnt |
+| Basis | `python:3.15.3-slim`, per Digest gepinnt |
 | Plattformen | `linux/amd64`, `linux/arm64` |
 | Zusätzlich installiert | nichts |
 | Größe laut `docker image inspect` | amd64 119,8 MB, arm64 144,9 MB (steht je Release im Beleg) |
@@ -153,7 +153,7 @@ uv run python -m alertbridge
 ```
 
 Ist dem installierten uv die Version aus `.python-version` noch unbekannt, uv aktualisieren
-oder vorübergehend `uv run --python 3.14 …` verwenden.
+oder vorübergehend `uv run --python 3.15 …` verwenden.
 
 **Kubernetes:** Die Kustomize-Basis liegt in `deploy/k8s`. Sie ist absichtlich nicht allein
 lauffähig: Namespace, Image-Digest, Egress-Freigabe und Zertifikat setzt das Overlay des
