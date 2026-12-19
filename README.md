@@ -40,8 +40,9 @@ mehrere Bubbles, z. B. eine je Meldungsart.
 3. Ein Zertifikat für den Eingang besorgen: im Cluster von cert-manager oder der PKI des
    Hauses, für Docker notfalls mit `werkzeuge/tls_zertifikate.sh` in ein Verzeichnis
    außerhalb des Repositorys. Die Absender müssen der ausstellenden CA vertrauen.
-4. Starten: im Cluster mit einem Overlay nach `deploy/k8s/beispiel-overlay` (Commit und
-   Digest aus den Release-Notizen, Proxy-Freigabe, Namespace; prüfen mit
+4. Das Image liegt öffentlich unter `ghcr.io/mvdb/southbyte-alertbridge`; den Digest nennen
+   die Release-Notizen. Starten: im Cluster mit einem Overlay nach
+   `deploy/k8s/beispiel-overlay` (Commit und Digest aus den Release-Notizen, Proxy-Freigabe, Namespace; prüfen mit
    `werkzeuge/overlay_pruefen.sh`) und einem Secret aus `alertbridge.env`; mit Docker über
    ein eigenes Docker-Netz oder nur auf `127.0.0.1`.
 5. Beim Absender die Slack-Webhook-URL durch

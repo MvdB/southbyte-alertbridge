@@ -83,9 +83,20 @@ Kommentare nur als eigene Zeile.
 - Anführungszeichen oder Leerzeichen am Rand eines Werts weist die Bridge beim Start
   zurück, damit sie nicht als falsches Passwort Fehlversuche erzeugen.
 
-## 3. Image bauen
+## 3. Image beziehen oder bauen
 
-Die Python-Version steht nur in `.python-version`, die Bridge-Version nur in
+**Fertiges Image:** Jedes Release liegt öffentlich in der GitHub Container Registry und
+lässt sich ohne Anmeldung ziehen. Den Digest nennen die Release-Notizen („Pull“); die
+Signatur prüft `cosign verify` (Abschnitt 11).
+
+```bash
+docker pull ghcr.io/mvdb/southbyte-alertbridge@sha256:<Digest aus den Release-Notizen>
+```
+
+Die Beispiele in Abschnitt 4 und 5 verwenden den lokalen Namen `southbyte-alertbridge`; mit
+dem fertigen Image steht dort stattdessen der Name mit Digest.
+
+**Selbst bauen:** Die Python-Version steht nur in `.python-version`, die Bridge-Version nur in
 `src/alertbridge/__init__.py`. Der Bau bricht ab, wenn das Basis-Image, `PYTHON_VERSION` und
 `VERSION` nicht zusammenpassen.
 
@@ -219,8 +230,12 @@ Quellen der Variablen im Deployment:
 Was bestimmt, wohin Login und Passwort gehen (Host, Proxy, CA-Bundle), steht nur im Secret.
 Die ConfigMap kann nur die drei genannten Werte setzen, keine anderen Variablen.
 
-- Für die private Registry ein Image-Pull-Secret am ServiceAccount des Namespace oder per
-  Overlay ergänzen.
+- Das Image zieht der Knoten, nicht der Pod: Seine Container-Runtime muss `ghcr.io`
+  erreichen; die NetworkPolicy und der Proxy der Bridge gelten dafür nicht. Ein
+  Image-Pull-Secret ist nicht nötig.
+- Lässt der Cluster nur eine eigene Registry zu, das Image dorthin spiegeln und im Overlay
+  `newName` anpassen. Der Digest bleibt gleich, wenn der Spiegel den Multi-Arch-Index
+  unverändert kopiert; braucht die Registry eine Anmeldung, ein Image-Pull-Secret ergänzen.
 - `deploy/k8s/secret.example.yaml` und `deploy/k8s/configmap.example.yaml` zeigen nur den
   Aufbau.
 
