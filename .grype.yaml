@@ -10,6 +10,7 @@
 # entfielen die Regeln für OpenSSL 3.5.9, Python 3.14.10 und CVE-2026-84243 (glibc).
 # Werkzeuge: Syft 1.57.2 (sbom-action v0.24.4) und Grype 0.122.1 (scan-action v7.4.3) mit
 # Datenbank vom 2026-12-17 je Plattform; amd64 und arm64 ergeben dieselben Bindungen.
+# Nachtrag 2026-12-20 (Datenbank vom 2026-12-19): CVE-2026-154739 und -154740 (SQLite FTS5).
 ignore:
   - vulnerability: CVE-2025-69720
     fix-state: wont-fix
@@ -95,6 +96,20 @@ ignore:
       version: "5.40.1-6+deb13u1"
       type: deb
     reason: "Entscheidung: ausgenommen, nicht ausnutzbar: Module::Load (Modulnamen mit führenden Trennzeichen); das Modul liegt in perl-modules-5.40, das im Image fehlt, nicht in perl-base. Die Bridge startet kein Perl. Quelle: Debian Security Tracker, trixie: offen, noch nicht eingestuft; Dateiliste von perl-base auf packages.debian.org; Stand 2026-12-18. Verantwortlich: MvdB. Prüfen bis 2027-01-15"
+  - vulnerability: CVE-2026-154739
+    fix-state: not-fixed
+    package:
+      name: "^(libsqlite3\\-0)$"
+      version: "3.46.1-7+deb13u2"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: SQLite FTS5 (NEAR-Abfrage); nötig ist, SQL auszuführen. Die Bridge importiert sqlite3 nicht. Quelle: Debian Security Tracker, trixie: offen, no-dsa (Minor issue), Stand 2026-12-20. Verantwortlich: MvdB. Prüfen bis 2027-01-15"
+  - vulnerability: CVE-2026-154740
+    fix-state: not-fixed
+    package:
+      name: "^(libsqlite3\\-0)$"
+      version: "3.46.1-7+deb13u2"
+      type: deb
+    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: SQLite FTS5 (Präfix-Abfrage auf präpariertem Index); nötig ist, SQL auszuführen oder eine Datenbankdatei unterzuschieben. Die Bridge importiert sqlite3 nicht. Quelle: Debian Security Tracker, trixie: offen, no-dsa (Minor issue), Stand 2026-12-20. Verantwortlich: MvdB. Prüfen bis 2027-01-15"
   - vulnerability: CVE-2026-54369
     fix-state: wont-fix
     package:
