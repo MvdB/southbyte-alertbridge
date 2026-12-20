@@ -36,7 +36,7 @@ Advisory; wer meldet, wird auf Wunsch genannt.
   `deploy/k8s`, Workflows und Skripte unter `.github/`, Werkzeuge unter `werkzeuge/`.
 - **Nicht im Rahmen:** Alcatel-Lucent Rainbow selbst (bitte an den Hersteller), Pakete des
   Basis-Images (bitte an Debian bzw. das Python-Projekt; die Bridge zieht Korrekturen über
-  ein neues Basis-Image nach, siehe `docs/betrieb.md`, Abschnitt 11) und die Absender der
+  ein neues Basis-Image nach) und die Absender der
   Webhooks.
 
 Wie die Bridge gehärtet ist und welche Grenzen sie bewusst hat, steht in

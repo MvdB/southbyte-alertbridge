@@ -211,7 +211,7 @@ def test_kein_pruefdatum_ist_verstrichen_oder_zu_weit_weg():
     heute = dt.date.today()
     for datum in PRUEFDATUM.findall(GRYPE):
         tag = dt.date.fromisoformat(datum)
-        assert tag >= heute, f"Ausnahme bis {datum} abgelaufen: neu bewerten (docs/betrieb.md, 11)"
+        assert tag >= heute, f"Ausnahme bis {datum} abgelaufen: neu bewerten (.grype.yaml)"
         assert tag <= heute + dt.timedelta(days=120), f"Prüfdatum {datum} zu weit in der Zukunft"
 
 

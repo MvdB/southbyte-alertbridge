@@ -60,7 +60,7 @@ else
 fi
 
 if [ "$verstoesse" -gt 0 ]; then
-  echo "$verstoesse Verstöße ($umfang); Abhilfe: docs/betrieb.md, Abschnitt 11" >&2
+  echo "$verstoesse Verstöße ($umfang); nur GitHub-noreply-Adressen sind erlaubt" >&2
   exit 1
 fi
 if [ "${1:-}" = "--tag" ]; then

@@ -67,8 +67,7 @@ patch_pruefen() {  # $1 = Python-Version x.y.z aus .python-version
 
 Übernehmen: \`.python-version\` und den Digest samt Kommentar im \`Dockerfile\` ersetzen;
 \`UV_VERSION\` in \`.github/workflows/ci.yml\` auf eine uv-Version heben, die Python $neueste
-kennt; Version an der dritten Stelle erhöhen, PR, nach dem Merge Tag und Release
-(docs/betrieb.md, Abschnitt 11)." \
+kennt; Version an der dritten Stelle erhöhen, PR, nach dem Merge Tag und Release." \
     "python:$neueste-slim"
 }
 
@@ -88,7 +87,7 @@ digest_pruefen() {  # $1 = Anzeigename, $2 = Repository, $3 = Tag, $4 = gepinnte
 Aktuell auf Docker Hub: \`$aktuell\` (Tag zuletzt gepusht $datum, geprüft $(date -u +%F))
 
 Übernehmen: Digest in \`$datei\` ersetzen, Version an der dritten Stelle erhöhen, PR, nach dem
-Merge Tag und Release (docs/betrieb.md, Abschnitt 11)." \
+Merge Tag und Release." \
     "$aktuell"
 }
 
