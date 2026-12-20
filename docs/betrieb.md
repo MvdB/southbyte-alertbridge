@@ -68,7 +68,7 @@ RAINBOW_HOST=openrainbow.com
 RAINBOW_APP_ID=<appId>
 RAINBOW_APP_SECRET=<appSecret>
 RAINBOW_LOGIN=<login>
-RAINBOW_PASSWORD=<passwort>
+RAINBOW_PASSWORD=<hier: Passwort>
 BRIDGE_ROUTES=<token>=<bubbleId>
 HTTPS_PROXY=http://<proxy>:<port>
 EOF
