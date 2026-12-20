@@ -122,7 +122,7 @@ else
 fi
 
 if [ "$funde" -gt 0 ]; then
-  echo "$funde Funde in: $umfang. Geheimnis widerrufen bzw. erneuern, dann entfernen (docs/betrieb.md, Abschnitt 11)." >&2
+  echo "$funde Funde in: $umfang. Geheimnis widerrufen bzw. erneuern, dann entfernen." >&2
   exit 1
 fi
 echo "Keine Geheimnisse gefunden in: $umfang"

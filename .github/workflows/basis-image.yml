@@ -3,7 +3,7 @@
 # die Digests von Basis-Image (Dockerfile) und QEMU-Image (ci.yml) noch aktuell? Bei einem
 # Fund legt der Job ein Issue an oder ergänzt das offene.
 # Bewusst kein PR: Ein PR mit dem GITHUB_TOKEN startet keine CI und bliebe am Ruleset hängen.
-# Das Update selbst ist ein normaler PR mit Patch-Version (docs/betrieb.md, Abschnitt 11).
+# Das Update selbst ist ein normaler PR mit Patch-Version.
 name: Basis-Image
 
 on:

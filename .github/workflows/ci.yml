@@ -20,7 +20,7 @@ env:
   IMAGE: ghcr.io/mvdb/southbyte-alertbridge
   # Privates Zwischenpaket: Hier landet das Image beim Tag zuerst und wird geprüft; erst danach
   # kopiert der Job „markieren“ es unverändert (gleicher Digest) nach IMAGE. Das Paket muss in
-  # GHCR privat bleiben (Einstellung des Pakets, docs/betrieb.md Abschnitt 11).
+  # GHCR privat bleiben (Einstellung des Pakets).
   IMAGE_PRUEFUNG: ghcr.io/mvdb/southbyte-alertbridge-pruefung
   # QEMU für arm64, per Digest gepinnt statt des Standards tonistiigi/binfmt:latest.
   BINFMT: docker.io/tonistiigi/binfmt:qemu-v10.2.3@sha256:400a4873b838d1b89194d982c45e5fb3cda4593fbfd7e08a02e76b03b21166f0

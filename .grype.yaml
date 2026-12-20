@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: MIT
 # Ausnahmen für die Release-Schwelle der CI: Funde ab "high" lassen den Lauf scheitern, mit
-# oder ohne verfügbaren Fix, außer sie stehen hier. Ablauf und Regeln: docs/betrieb.md,
-# Abschnitt 11. Jede Regel bindet CVE, Fix-Status, Paketnamen, installierte Version und
+# oder ohne verfügbaren Fix, außer sie stehen hier.
+# Jede Regel bindet CVE, Fix-Status, Paketnamen, installierte Version und
 # Pakettyp (alle Felder müssen passen). Ändert sich die Version (neues Basis-Image) oder der
 # Fix-Status (Debian liefert einen Fix), greift sie nicht mehr, und der Fund meldet sich
 # wieder. tests/test_workflow.py lässt die CI nach dem Prüfdatum scheitern.
