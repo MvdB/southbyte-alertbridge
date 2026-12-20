@@ -74,15 +74,15 @@ HTTPS_PROXY=http://<proxy>:<port>
 EOF
 kubectl create secret generic southbyte-alertbridge --from-env-file=alertbridge.env -n $NS
 
-# 2. Zertifikat (gilt 10 Jahre, nichts erneuert es; mit cert-manager stattdessen
+# 2. Zertifikat (gilt 3 Jahre, nichts erneuert es; mit cert-manager stattdessen
 #    beispiel-overlay/certificate.yaml, das erneuert selbst)
-openssl req -x509 -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 3650 \
+openssl req -x509 -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes -days 1095 \
   -subj "/CN=alertbridge CA" -addext "basicConstraints=critical,CA:TRUE" \
   -keyout ca.key -out ca.crt
 openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
   -subj "/CN=$N" -keyout tls.key -out tls.csr
 echo "subjectAltName=DNS:$N,DNS:$N.cluster.local" > san.ext
-openssl x509 -req -in tls.csr -CA ca.crt -CAkey ca.key -days 3650 -extfile san.ext -out tls.crt
+openssl x509 -req -in tls.csr -CA ca.crt -CAkey ca.key -days 1095 -extfile san.ext -out tls.crt
 kubectl create secret tls southbyte-alertbridge-tls --cert=tls.crt --key=tls.key -n $NS
 
 # 3. Overlay (Commit und Digest aus den Release-Notizen)
