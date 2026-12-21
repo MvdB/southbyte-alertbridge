@@ -14,7 +14,7 @@ import threading
 from datetime import UTC, datetime
 
 from alertbridge import config
-from alertbridge.rainbow import Rainbow, proxy_quelle
+from alertbridge.rainbow import Rainbow, proxy_quelle, zertifikatspruefung_abschalten
 from alertbridge.server import BridgeServer
 from alertbridge.tls import Tls, ZertifikatAbgelaufen, gueltig_tage
 
@@ -64,6 +64,8 @@ def main() -> int:
             # Nur die Art: Meldungen von OpenSSL können Pfade oder Dateiinhalte nennen.
             log.error("TLS-Zertifikat nicht ladbar", extra={"felder": {"art": type(e).__name__}})
             return 2
+    if konfig.ohne_zertifikatspruefung:
+        zertifikatspruefung_abschalten()
     try:
         server = BridgeServer((konfig.adresse, konfig.port), konfig, Rainbow(konfig), tls)
     except OSError as e:
@@ -102,6 +104,9 @@ def main() -> int:
             "adresse": konfig.adresse or "alle Schnittstellen",
         }
         log.warning("Eingang ohne TLS", extra={"felder": felder})
+    if konfig.ohne_zertifikatspruefung:
+        felder = {"grund": "RAINBOW_OHNE_ZERTIFIKATSPRUEFUNG=ja"}
+        log.warning("Rainbow ohne Zertifikatsprüfung", extra={"felder": felder})
     # Mit Zeitlimit warten, damit Signale auch unter Windows zeitnah ankommen.
     while not ende.wait(0.5):
         pass

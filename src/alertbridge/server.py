@@ -398,6 +398,8 @@ class Handler(BaseHTTPRequestHandler):
                 felder["rainbow_status"] = e.status
             if e.code is not None:
                 felder["rainbow_code"] = e.code
+            if e.ursache is not None:
+                felder["ursache"] = e.ursache
             if isinstance(e, LoginGesperrt | RainbowUeberlastet):
                 return HTTPStatus.SERVICE_UNAVAILABLE
             if isinstance(e, Zeitueberschreitung):

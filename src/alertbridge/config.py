@@ -72,6 +72,8 @@ class Konfig:
     tls_schluessel: str = ""
     # "" (TLS an), "lokal" oder "mesh"
     ohne_tls: str = ""
+    # Zertifikat von Rainbow bzw. des Proxys nicht prüfen (RAINBOW_OHNE_ZERTIFIKATSPRUEFUNG=ja).
+    ohne_zertifikatspruefung: bool = False
 
     @property
     def version(self) -> str:
@@ -149,6 +151,11 @@ def laden(env: Mapping[str, str] = os.environ) -> Konfig:
         for name, wert in (("BRIDGE_TLS_CERT", tls_zertifikat), ("BRIDGE_TLS_KEY", tls_schluessel)):
             if not wert:
                 fehler.append(f"{name} fehlt (ohne TLS nur mit BRIDGE_OHNE_TLS=lokal oder mesh)")
+    # Nur ausdrücklich und nur mit genau diesem Wert: Ohne Prüfung kann jeder auf dem Weg zu
+    # Rainbow Login, Passwort und App-Secret mitlesen. Der sichere Weg ist SSL_CERT_FILE.
+    ungeprueft = lesen("RAINBOW_OHNE_ZERTIFIKATSPRUEFUNG", pflicht=False)
+    if ungeprueft and ungeprueft != "ja":
+        fehler.append("RAINBOW_OHNE_ZERTIFIKATSPRUEFUNG ist ja oder nicht gesetzt")
 
     if fehler:
         raise KonfigFehler("; ".join(fehler))
@@ -167,6 +174,7 @@ def laden(env: Mapping[str, str] = os.environ) -> Konfig:
         tls_zertifikat=tls_zertifikat,
         tls_schluessel=tls_schluessel,
         ohne_tls=ohne_tls,
+        ohne_zertifikatspruefung=ungeprueft == "ja",
     )
 
 

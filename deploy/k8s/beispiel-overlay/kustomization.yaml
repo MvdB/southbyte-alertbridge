@@ -15,11 +15,14 @@ resources:
   # lassen sich verschieben und änderten dann Deployment, NetworkPolicy oder Secret-Bezüge,
   # obwohl das Image per Digest fest ist. Kustomize nimmt nur den vollen Hash (40 Zeichen).
   - https://github.com/MvdB/southbyte-alertbridge//deploy/k8s?ref=<Commit aus den Release-Notizen>
-  # Danach prüfen, dass Image und Basis zusammengehören (docs/betrieb.md, Abschnitt 4).
-  # Zertifikat für den Eingang; ohne cert-manager das Secret selbst anlegen (docs/betrieb.md).
-  - certificate.yaml
+  # Danach prüfen, dass Image und Basis zusammengehören (docs/betrieb.md, Abschnitt 3).
   # Egress zum Proxy des Hauses.
   - egress-proxy.yaml
+  # Nur mit eigenem Zertifikat statt Service-Mesh (docs/betrieb.md, Abschnitt 4): Zertifikat
+  # über cert-manager; ohne cert-manager das Secret selbst anlegen. Dazu unten den Patch.
+  # - certificate.yaml
+# patches:
+#   - path: tls.yaml
 images:
   # Den Digest aus den Release-Notizen („Image (Multi-Arch-Index)“) übernehmen. Die CI hat
   # genau dieses Image je Plattform geprüft; ein Tag kann sich ändern, ein Digest nicht.

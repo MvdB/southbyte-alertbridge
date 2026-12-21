@@ -242,3 +242,17 @@ def test_ohne_tls_mesh_lauscht_auf_allen_schnittstellen():
 
 def test_ohne_tls_und_zertifikat_widersprechen_sich():
     assert "widerspricht" in fehler(BRIDGE_TLS_CERT="/tls/tls.crt", BRIDGE_TLS_KEY="/tls/tls.key")
+
+
+# --- Zertifikatsprüfung zu Rainbow
+
+
+def test_zertifikatspruefung_ist_standard():
+    assert laden().ohne_zertifikatspruefung is False
+
+
+def test_ohne_zertifikatspruefung_nur_mit_ja():
+    assert laden(RAINBOW_OHNE_ZERTIFIKATSPRUEFUNG="ja").ohne_zertifikatspruefung is True
+    for wert in ("Ja", "JA", "true", "1", "nein", "aus"):
+        meldung = fehler(RAINBOW_OHNE_ZERTIFIKATSPRUEFUNG=wert)
+        assert meldung == "RAINBOW_OHNE_ZERTIFIKATSPRUEFUNG ist ja oder nicht gesetzt"

@@ -18,6 +18,7 @@ import hashlib
 import http.client
 import json
 import logging
+import re
 import socket
 import ssl
 import threading
@@ -58,12 +59,20 @@ Transport = Callable[[str, str, dict[str, str], bytes | None, float], tuple[int,
 
 class Sendefehler(Exception):
     """Basis aller Fehler beim Senden. ``gesendet`` enthält die IDs der schon gesendeten
-    Stücke; ``status`` und ``code`` (errorDetailsCode) stammen von Rainbow, falls vorhanden."""
+    Stücke; ``status`` und ``code`` (errorDetailsCode) stammen von Rainbow, falls vorhanden.
+    ``ursache`` nennt bei Netzfehlern die Art des Fehlers, ohne Namen und Adressen."""
 
-    def __init__(self, grund: str, status: int | None = None, code: int | None = None):
+    def __init__(
+        self,
+        grund: str,
+        status: int | None = None,
+        code: int | None = None,
+        ursache: str | None = None,
+    ):
         super().__init__(grund)
         self.status = status
         self.code = code
+        self.ursache = ursache
         self.gesendet: list[str] = []
 
 
@@ -129,6 +138,16 @@ def proxy_quelle() -> str:
 
 # SSL_CERT_FILE wirkt über den Standard-Kontext.
 _KONTEXT = ssl.create_default_context()
+
+
+def zertifikatspruefung_abschalten() -> None:
+    """Zertifikat und Name der Gegenstelle nicht mehr prüfen
+    (``RAINBOW_OHNE_ZERTIFIKATSPRUEFUNG=ja``); gilt für alle weiteren Aufrufe des Prozesses.
+    Die Verbindung bleibt verschlüsselt, aber mit wem, ist dann nicht gesichert."""
+    _KONTEXT.check_hostname = False
+    _KONTEXT.verify_mode = ssl.CERT_NONE
+
+
 _PROXIES = proxies()
 # Höchstens so viele Namensauflösungen gleichzeitig: Ein hängender Resolver bindet je Aufruf
 # einen Hilfsthread bis zu seinem eigenen Timeout. Sind alle Plätze belegt, scheitert der
@@ -281,6 +300,29 @@ class _HTTPMitFrist(urllib.request.HTTPHandler):
         return self.do_open(functools.partial(_HTTPVerbindung, frist=self._frist), req)
 
 
+def netz_ursache(e: BaseException) -> str:
+    """Art eines Netzfehlers fürs Log: ``dns``, ``verbindung abgelehnt``, ``proxy <status>``,
+    ``zertifikat``, ``tls``, sonst der Name der Ausnahme. Nie der Fehlertext: Er kann Namen
+    und Adressen enthalten. Mit Proxy betreffen ``dns`` und ``verbindung abgelehnt`` den
+    Proxy, ``zertifikat`` und ``tls`` den Weg durch ihn hindurch."""
+    grund = getattr(e, "reason", None)
+    if not isinstance(grund, BaseException):
+        grund = e
+    if isinstance(grund, socket.gaierror):
+        return "dns"
+    if isinstance(grund, ssl.SSLCertVerificationError):
+        return "zertifikat"
+    if isinstance(grund, ssl.SSLError):
+        return "tls"
+    if isinstance(grund, ConnectionRefusedError):
+        return "verbindung abgelehnt"
+    # http.client meldet eine abgelehnte CONNECT-Anfrage nur als Text.
+    tunnel = re.match(r"Tunnel connection failed: (\d{3})\b", str(grund))
+    if tunnel:
+        return f"proxy {tunnel[1]}"
+    return type(grund).__name__
+
+
 def urllib_transport(
     methode: str, url: str, kopf: dict[str, str], body: bytes | None, timeout: float
 ) -> tuple[int, object]:
@@ -306,8 +348,8 @@ def urllib_transport(
         if zeit or isinstance(getattr(e, "reason", None), TimeoutError):
             raise Zeitueberschreitung("Rainbow antwortet nicht rechtzeitig") from e
         if isinstance(e, urllib.error.URLError):
-            raise RainbowFehler("Rainbow nicht erreichbar") from e
-        raise RainbowFehler("Verbindung zu Rainbow gestört") from e
+            raise RainbowFehler("Rainbow nicht erreichbar", ursache=netz_ursache(e)) from e
+        raise RainbowFehler("Verbindung zu Rainbow gestört", ursache=netz_ursache(e)) from e
     finally:
         frist.aufraeumen()
     if frist.vorbei():

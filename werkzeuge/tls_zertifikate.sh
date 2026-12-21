@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: MIT
 # Erzeugt eine kleine interne CA und ein Server-Zertifikat für den Eingang der Bridge
 # (ECDSA P-256). Für Tests, die CI und Docker ohne eigene PKI; im Unternehmen besser die
-# PKI des Hauses oder cert-manager verwenden (docs/betrieb.md, Abschnitt 6).
+# PKI des Hauses oder cert-manager verwenden (docs/betrieb.md, Abschnitte 1 und 4).
 #
 # Aufruf: tls_zertifikate.sh <Zielverzeichnis> <Name> [<Name> ...]
 #   Zielverzeichnis außerhalb des Repositorys, z. B. ~/alertbridge-tls. In einem

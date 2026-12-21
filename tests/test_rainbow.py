@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: MIT
 import base64
+import http.client
 import json
 import logging
 import socket
+import ssl
 import threading
 import time
+import urllib.error
 import urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from unittest import mock
@@ -865,8 +868,35 @@ def test_rainbow_reicht_den_rest_der_sendefrist_als_gesamtfrist_weiter(konfig, t
 
 def test_transport_nicht_erreichbar():
     # Großzügiger Timeout: Windows wiederholt den Verbindungsaufbau zu geschlossenen Ports.
-    with pytest.raises(RainbowFehler, match="nicht erreichbar"):
+    with pytest.raises(RainbowFehler, match="nicht erreichbar") as info:
         urllib_transport("GET", "http://127.0.0.1:1/", {}, None, 10)
+    assert info.value.ursache == "verbindung abgelehnt"
+
+
+@pytest.mark.parametrize(
+    ("ausnahme", "ursache"),
+    [
+        (urllib.error.URLError(socket.gaierror(-2, "Name or service not known")), "dns"),
+        (
+            urllib.error.URLError(ConnectionRefusedError(111, "Connection refused")),
+            "verbindung abgelehnt",
+        ),
+        (urllib.error.URLError(OSError("Tunnel connection failed: 403 Forbidden")), "proxy 403"),
+        (urllib.error.URLError(ssl.SSLCertVerificationError(1, "geheim.intern")), "zertifikat"),
+        (urllib.error.URLError(ssl.SSLError(1, "wrong version number")), "tls"),
+        (urllib.error.URLError(OSError(101, "Network is unreachable")), "OSError"),
+        (http.client.RemoteDisconnected("geheim.intern"), "RemoteDisconnected"),
+    ],
+)
+def test_netz_ursache_nennt_die_art_ohne_namen_und_adressen(ausnahme, ursache):
+    assert rainbow.netz_ursache(ausnahme) == ursache
+
+
+def test_zertifikatspruefung_standard_an_und_nur_ausdruecklich_aus(monkeypatch):
+    assert rainbow._KONTEXT.verify_mode == ssl.CERT_REQUIRED and rainbow._KONTEXT.check_hostname
+    monkeypatch.setattr(rainbow, "_KONTEXT", ssl.create_default_context())
+    rainbow.zertifikatspruefung_abschalten()
+    assert rainbow._KONTEXT.verify_mode == ssl.CERT_NONE and not rainbow._KONTEXT.check_hostname
 
 
 PROXY_VARIABLEN = ("HTTP_PROXY", "HTTPS_PROXY", "NO_PROXY", "http_proxy", "https_proxy", "no_proxy")
