@@ -9,6 +9,7 @@ Basis-URL: `https://<RAINBOW_HOST>`, z. B. `openrainbow.com` (Betrieb) oder
 ## Quellen
 
 - **Anmeldung:** REST-Dokumentation auf developers.openrainbow.com, Authentication Portal.
+- **Bubbles:** REST-Dokumentation auf developers.openrainbow.com, Enduser Portal.
 - **Senden (S2S):** Dokumentation des ALE-Starterkits `rainbow-s2s-starterkit-nodejs`
   (Version 1.0.1-alpha-002).
 - **Dringlichkeit:** Doku des Rainbow-Node-SDK (`ImsService`, Parameter `urgency`).
@@ -20,7 +21,7 @@ Basis-URL: `https://<RAINBOW_HOST>`, z. B. `openrainbow.com` (Betrieb) oder
 | Login | `GET /api/rainbow/authentication/v1.0/login` | `Authorization: Basic base64(<login>:<passwort>)`<br>`x-rainbow-app-auth: Basic base64(<appId>:SHA256(<appSecret><passwort>))` |
 | JWT erneuern | `GET /api/rainbow/authentication/v1.0/renew` | `Authorization: Bearer <JWT>` |
 
-Aus der Antwort nutzt die Bridge nur `token`.
+Aus der Antwort nutzt die Bridge `token` und, für die Liste der Bubbles, `loggedInUser.id`.
 
 Vor jeder Sendung liest sie aus dem JWT-Payload `exp`, `countRenewed` und `maxTokenRenew`:
 
@@ -47,6 +48,22 @@ verhält sich so:
 - Solange eine Sperre läuft, antwortet sie dem Absender mit `503`.
 - Netz- und Serverfehler beim Login zählen nicht als abgewiesene Anmeldung.
 
+## Bubbles beim Start
+
+Nach dem Start meldet sich die Bridge an und fragt einmal die Bubbles des technischen
+Nutzers ab:
+
+| Zweck | Aufruf | genutzt aus der Antwort |
+|---|---|---|
+| Bubbles des Nutzers | `GET /api/rainbow/enduser/v1.0/rooms?userId=<loggedInUser.id>&format=small&limit=100` | je Eintrag in `data`: `id`, `name` |
+
+- Der Aufruf geht mit `Authorization: Bearer <JWT>` über denselben Sendekanal wie eine
+  Sendung, mit derselben Frist von 15 s.
+- Die Bridge fragt eine Seite mit höchstens 100 Bubbles ab und blättert nicht.
+- Scheitert Login oder Abruf, loggt sie eine Warnung und läuft weiter. Ein abgewiesener
+  Login zählt wie jeder andere für den Schutz vor der Kontosperre.
+- Der Aufruf ist derselbe wie in `werkzeuge/rainbow_spike.py --bubbles`.
+
 ## Senden (S2S)
 
 Alle Aufrufe gehen mit `Authorization: Bearer <JWT>` und JSON-Body (`Content-Type:
@@ -60,7 +77,8 @@ application/json`) an `/api/rainbow/ucs/v1.0`.
 | Konversation zur Bubble | einmal je Bubble | `POST /connections/{cnxId}/conversations` | `{"conversation": {"type": "room", "peer": "<bubbleId>"}}` | `data.id` |
 | Nachricht | je Stück | `POST /connections/{cnxId}/conversations/{cvId}/messages` | `{"message": {"body": "<Klartext>", "lang": "<BRIDGE_LANG>", "contents": [{"type": "text/markdown", "data": "<Markdown>"}], "urgency": "<Wert>"}}`, `urgency` nur bei anderer Dringlichkeit als Standard | `data.id` |
 
-„Einmal“ heißt: bei der ersten Sendung des Prozesses und nach einem Neuaufbau.
+„Einmal“ heißt: bei der ersten Sendung des Prozesses und nach einem Neuaufbau. Der Login
+liegt meist schon vor, weil die Bridge sich beim Start für die Liste der Bubbles anmeldet.
 
 - **Ein Sendekanal je Prozess.** Alle Sendungen laufen nacheinander über einen JWT und
   eine gehaltene Verbindung, auch wenn mehrere Webhooks gleichzeitig eintreffen. Ein

@@ -36,8 +36,8 @@ Befehle und Fehlerbilder: [docs/betrieb.md](docs/betrieb.md). Genutzte Rainbow-E
 - **Ein Nutzer, eine Instanz:** eigener technischer Rainbow-Nutzer, genau ein Replikat.
 - **Last:** höchstens 32 Webhooks gleichzeitig, 15 s je Alert.
 - **Token im Pfad:** Komponenten vor der Bridge dürfen den Pfad nicht protokollieren.
-- **Datenschutz:** Alert-Texte gehen in die Rainbow-Cloud; die Bridge loggt keine Inhalte,
-  Tokens oder IDs.
+- **Datenschutz:** Alert-Texte gehen in die Rainbow-Cloud; die Bridge loggt keine Inhalte
+  oder Tokens. Beim Start loggt sie die Bubbles des technischen Nutzers mit ID und Name.
 
 Offene Punkte: [docs/offene-punkte.md](docs/offene-punkte.md). Sicherheitslücken vertraulich
 melden: [SECURITY.md](SECURITY.md). Lizenz: MIT.

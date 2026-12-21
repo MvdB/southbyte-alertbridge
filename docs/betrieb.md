@@ -19,7 +19,9 @@ Klartext. Ohne Zertifikat läuft die Bridge deshalb nur hinter einem Service-Mes
 
 1. **Anwendung** im Rainbow-Hub anlegen (App-ID, App-Secret); für die Produktion deployen.
 2. **Technischer Nutzer** nur für die Bridge, als Mitglied der Bubble.
-3. **Bubble-ID:** `python werkzeuge/rainbow_spike.py --bubbles`.
+3. **Bubble-ID:** Die Bridge loggt beim Start alle Bubbles des technischen Nutzers
+   (Abschnitt 8). Für den ersten Start genügt in `BRIDGE_ROUTES` eine vorläufige ID. Ohne
+   Bridge: `python werkzeuge/rainbow_spike.py --bubbles`.
 4. **Token** je Bubble, mindestens 20 Zeichen: `openssl rand -hex 24`.
 
 ### Konfiguration
@@ -371,7 +373,9 @@ URL: `https://<hostname>/hooks/<token>`. Der Absender braucht kein `ca.crt`.
 ## 7. Datenschutz
 
 - Alert-Texte landen in der Rainbow-Cloud.
-- Die Bridge loggt keine Inhalte, Tokens, Passwörter, IDs oder Absender-Adressen.
+- Die Bridge loggt keine Inhalte, Tokens, Passwörter oder Absender-Adressen.
+- IDs loggt sie nur beim Start: je Bubble des technischen Nutzers ID und Name. Wer das Log
+  lesen darf, sieht damit, in welchen Bubbles der Nutzer Mitglied ist.
 - Sie schreibt nur auf stdout und speichert nichts.
 
 ## 8. Logs
@@ -381,6 +385,9 @@ Je Ereignis eine JSON-Zeile auf stdout.
 | Ereignis | Bedeutung |
 |---|---|
 | `gestartet` | Version, Routen, `proxy`, `tls`, `tls_gueltig_tage` |
+| `Bubble` | beim Start je Bubble des technischen Nutzers: `id`, `name` |
+| `Bubbles aufgelistet` | `anzahl`; ab 100 der `hinweis`, dass die Liste dort endet |
+| `Bubbles nicht abrufbar` | Warnung mit `fehler`, wie bei `Webhook`; die Bridge läuft weiter |
 | `angemeldet`, `JWT erneuert` | Login bzw. Erneuern |
 | `Verbindung aufgebaut` | `verbindungen` (erwartet 1) |
 | `Verbindung gestört, baue sie neu auf` | einmaliger Neuaufbau |

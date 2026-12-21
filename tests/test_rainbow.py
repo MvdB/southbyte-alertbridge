@@ -132,11 +132,18 @@ class FakeRainbow:
             return "konversation"
         if pfad.endswith("/messages"):
             return "nachricht"
+        if pfad.endswith("/enduser/v1.0/rooms"):
+            return "bubbles"
         return f"unbekannt {methode} {pfad}"
 
     def _standard(self, schritt: str, inhalt: object = None):
-        if schritt in ("login", "renew"):
+        if schritt == "login":
+            token = jwt(self.uhr.wand() + self.token_laufzeit)
+            return 200, {"token": token, "loggedInUser": {"id": "nutzer1"}}
+        if schritt == "renew":
             return 200, {"token": jwt(self.uhr.wand() + self.token_laufzeit)}
+        if schritt == "bubbles":
+            return 200, {"data": [{"id": BUBBLE_A, "name": "Alarme"}, {"id": BUBBLE_B}]}
         if schritt == "verbindung":
             return 201, {"data": {"id": "cnx1"}}
         if schritt == "verbindungen":
@@ -190,6 +197,65 @@ def test_login_header(rb, fake):
     assert login["kopf"]["Authorization"] == LOGIN_BASIC
     assert login["kopf"]["x-rainbow-app-auth"] == APP_AUTH_BEISPIEL
     assert login["kopf"]["Accept"] == "application/json"
+
+
+# --- Bubbles beim Start
+
+
+def test_bubbles_listet_id_und_name(rb, fake):
+    assert rb.bubbles() == [(BUBBLE_A, "Alarme"), (BUBBLE_B, "")]
+    assert fake.schritte() == ["login", "bubbles"]
+    aufruf = fake.aufrufe[1]
+    assert aufruf["methode"] == "GET"
+    assert aufruf["url"] == (
+        "https://rainbow.beispiel.invalid/api/rainbow/enduser/v1.0/rooms"
+        "?userId=nutzer1&format=small&limit=100"
+    )
+    assert aufruf["kopf"]["Authorization"].startswith("Bearer ")
+
+
+def test_sendung_nach_bubbles_nutzt_denselben_login(rb, fake):
+    rb.bubbles()
+    rb.senden(BUBBLE_A, STUECKE[:1])
+    assert fake.schritte() == ["login", "bubbles", *AUFBAU, "nachricht"]
+
+
+def test_bubbles_nach_einer_sendung_ohne_nutzer_id_meldet_neu_an(rb, fake):
+    fake.plan["login"] = [(200, {"token": jwt(fake.uhr.wand() + 3600)})]
+    rb.senden(BUBBLE_A, STUECKE[:1])
+    assert rb.bubbles()[0] == (BUBBLE_A, "Alarme")
+    assert fake.schritte().count("login") == 2
+
+
+def test_bubbles_ohne_nutzer_id_im_login(rb, fake):
+    fake.plan["login"] = [(200, {"token": jwt(fake.uhr.wand() + 3600)})]
+    with pytest.raises(RainbowFehler, match="ohne Nutzer-ID"):
+        rb.bubbles()
+    assert fake.schritte() == ["login"]
+
+
+def test_bubbles_abgelehnt_nennt_status_und_code(rb, fake):
+    fake.plan["bubbles"] = [fehler(403)]
+    with pytest.raises(RainbowFehler, match="Bubbles: abgelehnt") as e:
+        rb.bubbles()
+    assert (e.value.status, e.value.code) == (403, 403001)
+
+
+def test_bubbles_ueberspringt_unbrauchbare_eintraege_und_kuerzt_namen(rb, fake):
+    fake.plan["bubbles"] = [
+        (200, {"data": ["x", {"name": "ohne ID"}, {"id": 7}, {"id": "b1", "name": "n" * 500}]})
+    ]
+    assert rb.bubbles() == [("b1", "n" * 200)]
+
+
+def test_abgewiesener_login_bei_bubbles_zaehlt_fuer_die_sperre(rb, fake):
+    fake.plan["login"] = [abgelehnt(), abgelehnt(), abgelehnt()]
+    for _ in range(3):
+        with pytest.raises(RainbowFehler, match="Login abgelehnt"):
+            rb.bubbles()
+    with pytest.raises(LoginGesperrt):
+        rb.bubbles()
+    assert fake.schritte() == ["login"] * 3
 
 
 # --- Gehaltene Verbindung

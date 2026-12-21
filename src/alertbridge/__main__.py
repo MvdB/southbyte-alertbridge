@@ -2,7 +2,8 @@
 """Start: Konfiguration prüfen, TLS laden, HTTP-Server starten, bei SIGTERM/SIGINT geordnet
 enden.
 
-Beim Start ruft die Bridge Rainbow nicht auf; der erste Login folgt mit der ersten Sendung.
+Nach dem Start meldet sich die Bridge an und loggt die Bubbles des technischen Nutzers mit
+ID. Das läuft neben dem Server; scheitert es, läuft die Bridge weiter.
 """
 
 import json
@@ -14,7 +15,13 @@ import threading
 from datetime import UTC, datetime
 
 from alertbridge import config
-from alertbridge.rainbow import Rainbow, proxy_quelle, zertifikatspruefung_abschalten
+from alertbridge.rainbow import (
+    MAX_BUBBLES,
+    Rainbow,
+    Sendefehler,
+    proxy_quelle,
+    zertifikatspruefung_abschalten,
+)
 from alertbridge.server import BridgeServer
 from alertbridge.tls import Tls, ZertifikatAbgelaufen, gueltig_tage
 
@@ -45,6 +52,29 @@ def logging_einrichten(stufe: str) -> None:
     log.propagate = False
 
 
+def bubbles_loggen(rainbow: Rainbow) -> None:
+    """Loggt je Bubble des technischen Nutzers ID und Name, damit sich ``BRIDGE_ROUTES`` ohne
+    weiteres Werkzeug füllen lässt. Ein Fehler ist nur eine Warnung."""
+    try:
+        bubbles = rainbow.bubbles()
+    except Sendefehler as e:
+        felder: dict[str, object] = {"fehler": str(e)}
+        if e.status is not None:
+            felder["rainbow_status"] = e.status
+        if e.code is not None:
+            felder["rainbow_code"] = e.code
+        if e.ursache:
+            felder["ursache"] = e.ursache
+        log.warning("Bubbles nicht abrufbar", extra={"felder": felder})
+        return
+    for kennung, name in bubbles:
+        log.info("Bubble", extra={"felder": {"id": kennung, "name": name}})
+    felder = {"anzahl": len(bubbles)}
+    if len(bubbles) >= MAX_BUBBLES:
+        felder["hinweis"] = f"nur die ersten {MAX_BUBBLES}"
+    log.info("Bubbles aufgelistet", extra={"felder": felder})
+
+
 def main() -> int:
     logging_einrichten("INFO")
     try:
@@ -67,7 +97,8 @@ def main() -> int:
     if konfig.ohne_zertifikatspruefung:
         zertifikatspruefung_abschalten()
     try:
-        server = BridgeServer((konfig.adresse, konfig.port), konfig, Rainbow(konfig), tls)
+        rainbow = Rainbow(konfig)
+        server = BridgeServer((konfig.adresse, konfig.port), konfig, rainbow, tls)
     except OSError as e:
         log.error(
             "Port nicht verfügbar", extra={"felder": {"port": konfig.port, "art": type(e).__name__}}
@@ -107,6 +138,7 @@ def main() -> int:
     if konfig.ohne_zertifikatspruefung:
         felder = {"grund": "RAINBOW_OHNE_ZERTIFIKATSPRUEFUNG=ja"}
         log.warning("Rainbow ohne Zertifikatsprüfung", extra={"felder": felder})
+    threading.Thread(target=bubbles_loggen, args=(rainbow,), name="bubbles", daemon=True).start()
     # Mit Zeitlimit warten, damit Signale auch unter Windows zeitnah ankommen.
     while not ende.wait(0.5):
         pass
