@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: MIT
 # Nur clusterintern erreichbar: kein Ingress, kein NodePort, kein LoadBalancer. Die Bridge
-# spricht auf diesem Port HTTPS (Zertifikat aus dem Secret southbyte-alertbridge-tls).
+# nimmt auf diesem Port Klartext an; den Weg verschlüsselt das Service-Mesh. Der Port heißt
+# http, weil ein Mesh wie Istio das Protokoll aus dem Namen liest. Mit eigenem Zertifikat
+# benennt beispiel-overlay/tls.yaml ihn in https um.
 apiVersion: v1
 kind: Service
 metadata:
@@ -12,7 +14,7 @@ spec:
   selector:
     app.kubernetes.io/name: southbyte-alertbridge
   ports:
-    - name: https
+    - name: http
       port: 8080
-      targetPort: https
+      targetPort: webhook
       protocol: TCP

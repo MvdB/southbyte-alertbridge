@@ -8,7 +8,8 @@ Absender ──HTTPS POST /hooks/<token>──▶ Bridge ──HTTPS ausgehend�
 ```
 
 - Keine Laufzeitabhängigkeiten, nur Python-Standardbibliothek.
-- Eingang nur per HTTPS und clusterintern; nach außen nur ausgehend.
+- Eingang per HTTPS unter Docker und über einen Ingress; clusterintern ohne Zertifikat
+  hinter einem Service-Mesh.
 - Image für `linux/amd64` und `linux/arm64`, signiert, mit SBOM:
   `ghcr.io/mvdb/southbyte-alertbridge`.
 
@@ -17,11 +18,11 @@ Absender ──HTTPS POST /hooks/<token>──▶ Bridge ──HTTPS ausgehend�
 1. In Rainbow eine Anwendung und einen technischen Nutzer anlegen, Nutzer in die Bubble
    aufnehmen.
 2. `env.example` nach `alertbridge.env` kopieren und ausfüllen.
-3. Zertifikat für den Eingang besorgen.
-4. Starten: im Cluster mit einem Overlay nach `deploy/k8s/beispiel-overlay`, sonst mit
-   Docker.
-5. Beim Absender die Slack-Webhook-URL ersetzen durch
-   `https://southbyte-alertbridge.<namespace>.svc.cluster.local:8080/hooks/<token>`.
+3. Zertifikat für den Eingang besorgen; entfällt clusterintern hinter einem Service-Mesh.
+4. Starten, je nach Variante in [docs/betrieb.md](docs/betrieb.md): Docker (Abschnitt 2),
+   Kubernetes intern (3) oder Kubernetes extern über einen Ingress (4).
+5. Beim Absender die Slack-Webhook-URL ersetzen, clusterintern durch
+   `http://southbyte-alertbridge.<namespace>.svc.cluster.local:8080/hooks/<token>`.
 
 Befehle und Fehlerbilder: [docs/betrieb.md](docs/betrieb.md). Genutzte Rainbow-Endpunkte:
 [docs/rainbow-s2s.md](docs/rainbow-s2s.md).

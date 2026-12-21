@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: MIT
-# Eingehend nur Port 8080 (HTTPS) von Absendern; ausgehend im Basis-Manifest nur DNS.
+# Eingehend nur Port 8080 von Absendern; ausgehend im Basis-Manifest nur DNS.
 # Den Weg nach Rainbow gibt erst das Overlay frei, im Unternehmen über den Proxy
 # (deploy/k8s/beispiel-overlay). Ohne Overlay erreicht die Bridge Rainbow nicht und antwortet
 # mit 502 – sie öffnet nichts von selbst.

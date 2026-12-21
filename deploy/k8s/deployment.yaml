@@ -23,8 +23,6 @@ spec:
         runAsNonRoot: true
         runAsUser: 10001
         runAsGroup: 10001
-        # Gruppe der eingehängten TLS-Dateien, damit sie nur für die Bridge lesbar sind.
-        fsGroup: 10001
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -35,17 +33,18 @@ spec:
           # ein veränderlicher Tag.
           image: southbyte-alertbridge@sha256:digest-im-overlay-setzen
           ports:
-            - name: https
+            - name: webhook
               containerPort: 8080
               protocol: TCP
           # Nur die benötigten Variablen, einzeln benannt: Weitere Schlüssel in Secret oder
           # ConfigMap (z. B. SPIKE_*) erreichen den Container nicht, und die ConfigMap kann
           # keine Variable setzen, die das Ziel der Zugangsdaten bestimmt.
           env:
-            - name: BRIDGE_TLS_CERT
-              value: /tls/tls.crt
-            - name: BRIDGE_TLS_KEY
-              value: /tls/tls.key
+            # Ohne Zertifikat: Die Bridge nimmt Klartext an. Nur hinter einem Service-Mesh, das
+            # den Weg vom Absender mit mTLS im Modus „strict“ verschlüsselt. Ohne Mesh das
+            # Zertifikat per Patch einschalten (beispiel-overlay/tls.yaml, docs/betrieb.md).
+            - name: BRIDGE_OHNE_TLS
+              value: mesh
             - name: RAINBOW_HOST
               valueFrom:
                 secretKeyRef: {name: southbyte-alertbridge, key: RAINBOW_HOST}
@@ -76,6 +75,12 @@ spec:
             - name: SSL_CERT_FILE
               valueFrom:
                 secretKeyRef: {name: southbyte-alertbridge, key: SSL_CERT_FILE, optional: true}
+            - name: RAINBOW_OHNE_ZERTIFIKATSPRUEFUNG
+              valueFrom:
+                secretKeyRef:
+                  name: southbyte-alertbridge
+                  key: RAINBOW_OHNE_ZERTIFIKATSPRUEFUNG
+                  optional: true
             - name: BRIDGE_LANG
               valueFrom:
                 configMapKeyRef: {name: southbyte-alertbridge, key: BRIDGE_LANG, optional: true}
@@ -85,12 +90,6 @@ spec:
             - name: LOG_LEVEL
               valueFrom:
                 configMapKeyRef: {name: southbyte-alertbridge, key: LOG_LEVEL, optional: true}
-          volumeMounts:
-            # Als Verzeichnis, nicht per subPath: Nur so kommt ein erneuertes Zertifikat an,
-            # und die Bridge lädt es ohne Neustart.
-            - name: tls
-              mountPath: /tls
-              readOnly: true
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -106,18 +105,12 @@ spec:
           readinessProbe:
             httpGet:
               path: /healthz
-              port: https
-              scheme: HTTPS
+              port: webhook
+              scheme: HTTP
             periodSeconds: 10
           livenessProbe:
             httpGet:
               path: /healthz
-              port: https
-              scheme: HTTPS
+              port: webhook
+              scheme: HTTP
             periodSeconds: 20
-      volumes:
-        # Secret vom Typ kubernetes.io/tls (tls.crt, tls.key), z. B. von cert-manager.
-        - name: tls
-          secret:
-            secretName: southbyte-alertbridge-tls
-            defaultMode: 0440

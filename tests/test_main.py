@@ -103,6 +103,19 @@ def test_healthz_ohne_rainbow_aufruf_beim_start():
     assert fehler == ""
 
 
+def test_start_ohne_zertifikatspruefung_warnt():
+    port = freier_port()
+    prozess = starten(port, RAINBOW_OHNE_ZERTIFIKATSPRUEFUNG="ja")
+    try:
+        assert health(port)[0] == 200
+    finally:
+        prozess.kill()
+        ausgabe, _ = prozess.communicate(timeout=10)
+    warnung = zeilen(ausgabe)[-1]
+    assert (warnung["ereignis"], warnung["stufe"]) == ("Rainbow ohne Zertifikatsprüfung", "WARNING")
+    assert warnung["grund"] == "RAINBOW_OHNE_ZERTIFIKATSPRUEFUNG=ja"
+
+
 def test_start_mit_tls(tls_dateien):
     port = freier_port()
     prozess = starten(

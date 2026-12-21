@@ -27,14 +27,22 @@ statt sie ungefragt zu bauen.
    Bilder (`![x](https://…)`, Abruf externer Adressen beim Anzeigen) darstellt. Die Bridge
    entschärft nur Linkziele mit anderem Schema als `http`, `https`, `mailto` (`docs/betrieb.md`,
    Abschnitt 10); HTML und Bilder lässt sie unverändert.
+8. **Betrieb hinter einem Ingress.** Die Variante „Kubernetes extern“ (`docs/betrieb.md`,
+   Abschnitt 4) ist aus der Doku von Kubernetes, ingress-nginx und Traefik abgeleitet und
+   nicht erprobt. Zu prüfen: HTTPS vom Controller zum Pod, NetworkPolicy für den Controller
+   und dass sein Zugriffslog den Pfad nicht enthält.
+9. **Betrieb im Service-Mesh.** Die Variante „Kubernetes intern“ (`docs/betrieb.md`,
+   Abschnitt 3) ist der Standard der Manifeste, aber in keinem Mesh erprobt. Zu prüfen:
+   mTLS „strict“ zwischen Absender und Bridge, Probes des Kubelets und das Zusammenspiel von
+   Sidecar und NetworkPolicy.
 
 ## Vorschläge, nicht gebaut
 
-8. **Zugangsdaten aus Dateien** (z. B. `RAINBOW_PASSWORD_FILE`) statt aus der Umgebung.
+10. **Zugangsdaten aus Dateien** (z. B. `RAINBOW_PASSWORD_FILE`) statt aus der Umgebung.
    Unter Docker landen Werte aus `--env-file` in der Container-Konfiguration und sind für
    jeden mit Zugriff auf den Docker-Socket per `docker inspect` lesbar; in Kubernetes ist
    der Gewinn gegenüber `secretKeyRef` aus einem Secret klein. Noch zu besprechen.
-9. **Vorgeschalteter, gepflegter Server oder Proxy** (z. B. Envoy als Sidecar) statt des
+11. **Vorgeschalteter, gepflegter Server oder Proxy** (z. B. Envoy als Sidecar) statt des
    eigenen Eingangs auf Basis von `http.server`. Für den vorgesehenen Einsatz – nur
    clusterintern, hinter der NetworkPolicy, wenig Verkehr – genügen die Schutzmaßnahmen
    der Bridge (`docs/betrieb.md`, Abschnitt 10). Muss die Bridge breiter erreichbar sein,
@@ -42,5 +50,5 @@ statt sie ungefragt zu bauen.
 
 ## Bewusst nicht enthalten
 
-10. **Auswertung der SBOM**, etwa in Dependency-Track. Die Bridge liefert die SBOM-Dateien
+12. **Auswertung der SBOM**, etwa in Dependency-Track. Die Bridge liefert die SBOM-Dateien
     an jedem Release; die Auswertung liegt beim Betreiber.

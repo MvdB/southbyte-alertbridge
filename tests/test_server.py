@@ -549,6 +549,13 @@ def test_rainbow_fehler(bridge, sender, protokoll, fehler, status):
     felder = webhook_felder(protokoll)[0]
     assert felder["fehler"] == str(fehler)
     assert felder["gesendet"] == "0/1"
+    assert "ursache" not in felder
+
+
+def test_netz_ursache_steht_im_log(bridge, sender, protokoll):
+    sender.fehler = RainbowFehler("Rainbow nicht erreichbar", ursache="proxy 403")
+    assert hook(bridge, {"text": "x"})[0] == 502
+    assert webhook_felder(protokoll)[0]["ursache"] == "proxy 403"
 
 
 def test_teilweise_gesendet_steht_im_log(bridge, sender, protokoll):
