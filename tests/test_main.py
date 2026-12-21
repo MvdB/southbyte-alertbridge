@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: MIT
-"""Start als Prozess (``python -m alertbridge``): Konfigurationsfehler, Health-Check, SIGTERM."""
+"""Start als Prozess (``python -m alertbridge``): Konfigurationsfehler, Health-Check, SIGTERM.
+Die Liste der Bubbles beim Start läuft im Prozess gegen einen gefälschten Client."""
 
 import http.client
 import json
@@ -16,7 +17,12 @@ import pytest
 from testdaten import ENV, PASSWORT
 
 from alertbridge import __version__
-from alertbridge.__main__ import JsonFormat
+from alertbridge.__main__ import JsonFormat, bubbles_loggen
+from alertbridge.rainbow import MAX_BUBBLES, RainbowFehler
+
+# Der Rainbow-Host der Prozess-Tests ist nicht erreichbar; die Warnung dazu kommt aus einem
+# eigenen Thread, also je nach Zeitpunkt vor oder nach dem Ende des Prozesses.
+BUBBLES_FEHLEN = "Bubbles nicht abrufbar"
 
 
 def umgebung(**werte: str) -> dict[str, str]:
@@ -35,11 +41,12 @@ def freier_port() -> int:
 
 
 def zeilen(ausgabe: str) -> list[dict]:
-    return [json.loads(z) for z in ausgabe.splitlines() if z.strip()]
+    alle = [json.loads(z) for z in ausgabe.splitlines() if z.strip()]
+    return [z for z in alle if z["ereignis"] != BUBBLES_FEHLEN]
 
 
 def starten(port: int, **zusatz: str) -> subprocess.Popen:
-    # Ein nicht erreichbarer Rainbow-Host: Jeder Rainbow-Aufruf beim Start fiele auf.
+    # Ein nicht erreichbarer Rainbow-Host: Die Liste der Bubbles scheitert, die Bridge läuft.
     werte = {**ENV, "RAINBOW_HOST": "127.0.0.1:1", "BRIDGE_PORT": str(port), **zusatz}
     env = umgebung(**{k: v for k, v in werte.items() if v is not None})
     return subprocess.Popen(
@@ -84,7 +91,7 @@ def test_start_mit_ungueltiger_konfiguration():
     assert PASSWORT not in ergebnis.stdout + ergebnis.stderr
 
 
-def test_healthz_ohne_rainbow_aufruf_beim_start():
+def test_healthz_auch_wenn_rainbow_beim_start_nicht_erreichbar_ist():
     port = freier_port()
     prozess = starten(port)
     try:
@@ -101,6 +108,71 @@ def test_healthz_ohne_rainbow_aufruf_beim_start():
     assert ohne_tls["adresse"] == "127.0.0.1"
     assert ohne_tls["grund"] == "BRIDGE_OHNE_TLS=lokal"
     assert fehler == ""
+
+
+def test_start_warnt_wenn_die_bubbles_nicht_abrufbar_sind():
+    port = freier_port()
+    prozess = starten(port)
+    try:
+        assert health(port)[0] == 200
+        ende = time.monotonic() + 30
+        zeile = ""
+        while BUBBLES_FEHLEN not in zeile:
+            assert time.monotonic() < ende
+            zeile = prozess.stdout.readline()
+        assert health(port)[0] == 200
+    finally:
+        prozess.kill()
+        prozess.communicate(timeout=10)
+    warnung = json.loads(zeile)
+    assert warnung["stufe"] == "WARNING"
+    assert warnung["fehler"] in ("Rainbow nicht erreichbar", "Rainbow antwortet nicht rechtzeitig")
+    assert PASSWORT not in zeile
+
+
+class _Bubbles:
+    def __init__(self, ergebnis):
+        self.ergebnis = ergebnis
+
+    def bubbles(self):
+        if isinstance(self.ergebnis, Exception):
+            raise self.ergebnis
+        return self.ergebnis
+
+
+def _felder(caplog) -> list[tuple[str, str, dict]]:
+    return [(r.levelname, r.getMessage(), r.felder) for r in caplog.records]
+
+
+def test_bubbles_loggen_je_bubble_eine_zeile(caplog):
+    caplog.set_level(logging.INFO, logger="alertbridge")
+    bubbles_loggen(_Bubbles([("b1", "Alarme"), ("b2", "")]))
+    assert _felder(caplog) == [
+        ("INFO", "Bubble", {"id": "b1", "name": "Alarme"}),
+        ("INFO", "Bubble", {"id": "b2", "name": ""}),
+        ("INFO", "Bubbles aufgelistet", {"anzahl": 2}),
+    ]
+
+
+def test_bubbles_loggen_weist_auf_die_grenze_hin(caplog):
+    caplog.set_level(logging.INFO, logger="alertbridge")
+    bubbles_loggen(_Bubbles([(f"b{i}", "") for i in range(MAX_BUBBLES)]))
+    assert _felder(caplog)[-1][2] == {"anzahl": 100, "hinweis": "nur die ersten 100"}
+
+
+def test_bubbles_loggen_fehler_ist_nur_eine_warnung(caplog):
+    caplog.set_level(logging.INFO, logger="alertbridge")
+    bubbles_loggen(_Bubbles(RainbowFehler("Bubbles: abgelehnt", 403, 403001)))
+    assert _felder(caplog) == [
+        (
+            "WARNING",
+            "Bubbles nicht abrufbar",
+            {"fehler": "Bubbles: abgelehnt", "rainbow_status": 403, "rainbow_code": 403001},
+        )
+    ]
+    caplog.clear()
+    bubbles_loggen(_Bubbles(RainbowFehler("Rainbow nicht erreichbar", ursache="dns")))
+    assert _felder(caplog)[0][2] == {"fehler": "Rainbow nicht erreichbar", "ursache": "dns"}
 
 
 def test_start_ohne_zertifikatspruefung_warnt():

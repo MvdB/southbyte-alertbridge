@@ -9,7 +9,8 @@ selben Zeit. Die Verbindung wird nie gelöscht.
 
 Quellen: Authentication Portal auf developers.openrainbow.com (Login, Renew, Inhalt des
 JWT, Kontosperre) und die Doku des ALE-Starterkits rainbow-s2s-starterkit-nodejs für die
-S2S-Endpunkte. Welche Endpunkte und Felder die Bridge nutzt: docs/rainbow-s2s.md.
+S2S-Endpunkte; die Liste der Bubbles kommt aus dem Enduser Portal. Welche Endpunkte und
+Felder die Bridge nutzt: docs/rainbow-s2s.md.
 """
 
 import base64
@@ -33,6 +34,10 @@ from alertbridge.config import Konfig
 
 UCS = "/api/rainbow/ucs/v1.0"
 AUTH = "/api/rainbow/authentication/v1.0"
+ENDUSER = "/api/rainbow/enduser/v1.0"
+# Die Liste beim Start fragt eine Seite ab; mehr Bubbles hat ein technischer Nutzer kaum.
+MAX_BUBBLES = 100
+MAX_NAME_ZEICHEN = 200
 RESSOURCE = "alertbridge"
 # RFC 2606: .invalid ist nie auflösbar. Die Bridge empfängt keine Ereignisse.
 CALLBACK_PLATZHALTER = "https://callback.invalid/alertbridge"
@@ -422,6 +427,7 @@ class Rainbow:
         # Schützt alles Folgende; Sendungen laufen dadurch strikt nacheinander.
         self._lock = threading.Lock()
         self._token: str | None = None
+        self._nutzer_id: str | None = None
         self._fehlversuche = 0
         self._gesperrt_bis = 0.0
         self._cnx: str | None = None
@@ -451,6 +457,37 @@ class Rainbow:
             e.gesendet = gesendet
             raise
         return gesendet
+
+    def bubbles(self) -> list[tuple[str, str]]:
+        """Bubbles des technischen Nutzers als (ID, Name), höchstens ``MAX_BUBBLES``. Läuft
+        wie eine Sendung über den Sendekanal und in dessen Frist; meldet sich an, falls noch
+        kein JWT vorliegt."""
+        frist = self._uhr() + SENDEFRIST_S
+        if not self._lock.acquire(timeout=SENDEFRIST_S):
+            raise Zeitueberschreitung("Sendekanal belegt, Sendefrist überschritten")
+        try:
+            # Die Nutzer-ID steht nur in der Login-Antwort.
+            token = self._token_holen(frist)[0] if self._nutzer_id else self._anmelden(frist)
+            if not self._nutzer_id:
+                raise RainbowFehler("Login: Antwort ohne Nutzer-ID")
+            pfad = f"{ENDUSER}/rooms?userId={_q(self._nutzer_id)}&format=small&limit={MAX_BUBBLES}"
+            status, daten = self._aufruf(
+                "GET", pfad, {"Authorization": f"Bearer {token}"}, None, frist
+            )
+        finally:
+            self._lock.release()
+        if status == 429:
+            raise RainbowUeberlastet("Bubbles: Ratenlimit", status, _code(daten))
+        liste = daten.get("data") if isinstance(daten, dict) else None
+        if status != 200 or not isinstance(liste, list):
+            raise RainbowFehler("Bubbles: abgelehnt", status, _code(daten))
+        bubbles = []
+        for raum in liste:
+            kennung = raum.get("id") if isinstance(raum, dict) else None
+            if isinstance(kennung, str) and kennung:
+                name = raum.get("name")
+                bubbles.append((kennung, name[:MAX_NAME_ZEICHEN] if isinstance(name, str) else ""))
+        return bubbles
 
     def _senden(
         self,
@@ -624,6 +661,9 @@ class Rainbow:
         token = daten.get("token") if isinstance(daten, dict) else None
         if status == 200 and isinstance(token, str) and token:
             self._token = token
+            nutzer = daten.get("loggedInUser")
+            kennung = nutzer.get("id") if isinstance(nutzer, dict) else None
+            self._nutzer_id = kennung if isinstance(kennung, str) and kennung else None
             self._fehlversuche = 0
             log.info("angemeldet", extra={"felder": self._laufzeit()})
             return token

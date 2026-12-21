@@ -47,7 +47,7 @@ class KonfigFehler(Exception):
 @dataclass(frozen=True)
 class Route:
     """Ein Token, seine Bubble und die Dringlichkeit der Nachrichten. ``nummer`` (ab 1) steht
-    im Log statt Token oder Bubble-ID."""
+    im Webhook-Log statt Token oder Bubble-ID."""
 
     nummer: int
     token: str = field(repr=False)
