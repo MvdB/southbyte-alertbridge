@@ -12,9 +12,10 @@ statt sie ungefragt zu bauen.
 2. **Sichtbarkeit von `join`.** Mit einem eigenen technischen Nutzer der Bridge beobachten, ob
    `join` in der Bubble etwas Sichtbares auslöst, z. B. eine Meldung, einen Ton oder einen
    Präsenzwechsel.
-3. **Proxy und TLS-Inspektion.** Den Betrieb hinter einem Unternehmens-Proxy mit
-   `HTTPS_PROXY`, `NO_PROXY` und eigenem CA-Bundle (`SSL_CERT_FILE`) in der Zielumgebung
-   prüfen.
+3. **Proxy und TLS-Inspektion.** Erprobt mit 0.8.0 in Kubernetes hinter einem Proxy mit
+   TLS-Inspektion: Login, Liste der Bubbles und Senden laufen, allerdings mit
+   `RAINBOW_OHNE_ZERTIFIKATSPRUEFUNG=ja`. Noch zu prüfen: der sichere Weg mit eigenem
+   CA-Bundle (`SSL_CERT_FILE`).
 4. **Nachrichtenlänge.** Ob Stücke über 1000 Zeichen (`BRIDGE_MAX_CHARS` bis 4000) im
    Betrieb sinnvoll sind, ist noch offen; bis dahin den Standard verwenden.
 5. **Neuaufbau beobachten.** Bei `404` oder `5xx` baut die Bridge die Verbindung einmal
@@ -32,9 +33,11 @@ statt sie ungefragt zu bauen.
    nicht erprobt. Zu prüfen: HTTPS vom Controller zum Pod, NetworkPolicy für den Controller
    und dass sein Zugriffslog den Pfad nicht enthält.
 9. **Betrieb im Service-Mesh.** Die Variante „Kubernetes intern“ (`docs/betrieb.md`,
-   Abschnitt 3) ist der Standard der Manifeste, aber in keinem Mesh erprobt. Zu prüfen:
-   mTLS „strict“ zwischen Absender und Bridge, Probes des Kubelets und das Zusammenspiel von
-   Sidecar und NetworkPolicy.
+   Abschnitt 3) ist der Standard der Manifeste. Erprobt mit 0.8.0 in Kubernetes: Der Pod
+   wird bereit, die Probes laufen per HTTP, ein Absender aus einem anderen Namespace
+   erreicht die Bridge durch die NetworkPolicy, und die Nachricht kommt in der Bubble an.
+   Noch zu prüfen: ob ein Mesh den Weg dabei mit mTLS „strict“ verschlüsselt, und das
+   Zusammenspiel von Sidecar und NetworkPolicy beim ausgehenden Verkehr.
 
 ## Vorschläge, nicht gebaut
 
