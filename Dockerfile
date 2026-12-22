@@ -7,12 +7,12 @@
 #                -t southbyte-alertbridge .
 #
 # Die Python-Version steht nur in .python-version. Der Digest gehört zu python:3.15.3-slim
-# (Multi-Arch-Index laut Docker Hub, Tag zuletzt gepusht 2026-12-11, geprüft 2026-12-18).
+# (Multi-Arch-Index laut Docker Hub, Tag zuletzt gepusht 2026-12-19, geprüft 2026-12-22).
 # Die Prüfung unten bricht den Bau ab, wenn Digest, PYTHON_VERSION und VERSION nicht
 # zusammenpassen. Ob es einen neueren Digest oder eine neuere Patch-Version gibt, prüft
 # .github/workflows/basis-image.yml jede Woche.
 ARG PYTHON_VERSION
-FROM python:${PYTHON_VERSION}-slim@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d
+FROM python:${PYTHON_VERSION}-slim@sha256:614f36057c9e5cc2d5e0f537d9e6986170e27bc010d05aefe969ab3e11da9f5f
 
 ARG PYTHON_VERSION
 ARG VERSION

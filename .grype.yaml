@@ -13,6 +13,9 @@
 # Nachtrag 2026-12-20 (Datenbank vom 2026-12-19): CVE-2026-154739 und -154740 (SQLite FTS5).
 # Nachtrag 2026-12-21: Grype meldet beide jetzt mit Fix-Status wont-fix statt not-fixed; die
 # Regeln binden den neuen Status, die Bewertung ist unverändert.
+# Nachtrag 2026-12-22: Basis-Image auf den Digest vom 2026-12-19 (Tag zuletzt gepusht). Es
+# enthält shadow 1:4.17.5-0+deb13u1; damit entfiel die Regel für CVE-2026-150246. Alle
+# übrigen Regeln binden unverändert, die Bewertung ist unverändert.
 ignore:
   - vulnerability: CVE-2025-69720
     fix-state: wont-fix
@@ -77,13 +80,6 @@ ignore:
       version: "5.40.1-6+deb13u1"
       type: deb
     reason: "Entscheidung: ausgenommen, nicht ausnutzbar: CPAN::Meta::YAML; das Modul liegt in perl-modules-5.40, das im Image fehlt, nicht in perl-base. Die Bridge startet kein Perl. Quelle: Debian Security Tracker, trixie: offen, noch nicht eingestuft; Dateiliste von perl-base auf packages.debian.org; Stand 2026-12-18. Verantwortlich: MvdB. Prüfen bis 2027-01-15"
-  - vulnerability: CVE-2026-150246
-    fix-state: fixed
-    package:
-      name: "^(login\\.defs|passwd)$"
-      version: "1:4.17.4-2"
-      type: deb
-    reason: "Entscheidung: ausgenommen, nicht ausnutzbar: Option --prefix in usermod und verwandten Werkzeugen (shadow); nötig ist ein privilegierter Prozess, der sie mit fremden Argumenten aufruft. Die Bridge ruft sie nie auf und läuft ohne Root, ohne Capabilities und mit no-new-privileges. Quelle: Debian Security Tracker, trixie: behoben in 1:4.17.5-0+deb13u1 (trixie-security), im Basis-Image noch 1:4.17.4-2; Stand 2026-12-18. Verantwortlich: MvdB. Prüfen bis 2027-01-15"
   - vulnerability: CVE-2026-151128
     fix-state: not-fixed
     package:
